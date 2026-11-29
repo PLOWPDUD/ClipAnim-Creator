@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useMemo } from 'react';
 import { Frame, Layer, LayerFolder, AudioTrack, BackgroundSettings } from '../../types';
 import { Icons } from '../../Icons';
 
@@ -84,6 +84,67 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
   const [allLayersLocked, setAllLayersLocked] = useState(false);
 
   const framesContainerRef = useRef<HTMLDivElement>(null);
+
+  // Audio-Sync Highlight State
+  const [activeAudioTrackId, setActiveAudioTrackId] = useState<string>('all');
+  const [isAudioSyncHighlightEnabled, setIsAudioSyncHighlightEnabled] = useState(true);
+
+  // Sync active audio track selection when tracks change
+  useEffect(() => {
+    if (audioTracks.length === 1 && activeAudioTrackId === 'all') {
+      setActiveAudioTrackId(audioTracks[0].id);
+    } else if (audioTracks.length > 0 && activeAudioTrackId !== 'all' && !audioTracks.some(t => t.id === activeAudioTrackId)) {
+      setActiveAudioTrackId(audioTracks[0].id);
+    }
+  }, [audioTracks, activeAudioTrackId]);
+
+  // Compute frame timings matching durationMultiplier holds and fps
+  const frameTimings = useMemo(() => {
+    let currentTime = 0;
+    return frames.map((f, i) => {
+      const duration = (f.durationMultiplier || 1) / fps;
+      const start = currentTime;
+      currentTime += duration;
+      return {
+        index: i,
+        startTime: start,
+        duration,
+        endTime: currentTime,
+      };
+    });
+  }, [frames, fps]);
+
+  // Helper to query audio playback state for any frame index
+  const getAudioForFrame = (frameIndex: number) => {
+    if (!isAudioSyncHighlightEnabled || audioTracks.length === 0) return null;
+    const timing = frameTimings[frameIndex];
+    if (!timing) return null;
+
+    const tracksToCheck = activeAudioTrackId === 'all'
+      ? audioTracks
+      : audioTracks.filter(t => t.id === activeAudioTrackId);
+
+    const matchingTracks = tracksToCheck.filter(track => {
+      const trackEnd = track.startTime + track.duration;
+      return timing.startTime < trackEnd && timing.endTime > track.startTime;
+    });
+
+    if (matchingTracks.length === 0) return null;
+
+    const primaryTrack = matchingTracks[0];
+    const offsetInTrack = Math.max(0, Math.min(primaryTrack.duration, timing.startTime - primaryTrack.startTime));
+    const audioFileTime = primaryTrack.offset + offsetInTrack;
+
+    return {
+      tracks: matchingTracks,
+      primaryTrack,
+      offsetInTrack,
+      audioFileTime,
+      isCurrentlyPlaying: frameIndex === currentFrameIndex,
+    };
+  };
+
+  const activeAudioForCurrentFrame = getAudioForFrame(currentFrameIndex);
 
   // Auto-scroll timeline to active frame
   useEffect(() => {
@@ -275,12 +336,56 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
           {/* Audio Tracks Row in Layer Column */}
           {audioTracks.length > 0 && (
             <div 
-              onClick={onOpenAudioEditor || onOpenSoundLibrary}
-              className="px-2.5 py-1 bg-[#181818] border-t border-[#2a2a2a] text-[11px] text-indigo-300 flex items-center justify-between cursor-pointer hover:bg-[#222]"
-              title="Click to open Audio Editor"
+              className="px-2 py-1 bg-[#181818] border-t border-[#2a2a2a] text-[11px] text-indigo-300 flex items-center justify-between"
             >
-              <span className="flex items-center gap-1 truncate"><Icons.Music size={11} /> Audio Layer</span>
-              <span className="text-[10px] text-gray-400 font-mono">{audioTracks.length} track</span>
+              <div 
+                onClick={onOpenAudioEditor || onOpenSoundLibrary}
+                className="flex items-center gap-1 truncate cursor-pointer hover:text-white"
+                title="Click to open Audio Editor"
+              >
+                <Icons.Music size={11} />
+                <span className="truncate max-w-[65px]">Audio</span>
+              </div>
+
+              {/* Active Audio Sync Selector */}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isAudioSyncHighlightEnabled) {
+                    setIsAudioSyncHighlightEnabled(true);
+                    return;
+                  }
+                  if (activeAudioTrackId === 'all' && audioTracks.length > 1) {
+                    setActiveAudioTrackId(audioTracks[0].id);
+                  } else if (audioTracks.length > 1) {
+                    const currIdx = audioTracks.findIndex(t => t.id === activeAudioTrackId);
+                    if (currIdx >= 0 && currIdx < audioTracks.length - 1) {
+                      setActiveAudioTrackId(audioTracks[currIdx + 1].id);
+                    } else {
+                      setActiveAudioTrackId('all');
+                    }
+                  } else {
+                    setIsAudioSyncHighlightEnabled(!isAudioSyncHighlightEnabled);
+                  }
+                }}
+                className={`px-1.5 py-0.5 rounded text-[9px] font-bold flex items-center gap-1 transition-all border ${
+                  isAudioSyncHighlightEnabled 
+                    ? 'bg-indigo-600/30 text-cyan-300 border-indigo-400/40 hover:bg-indigo-600/50' 
+                    : 'bg-black/40 text-gray-400 border-white/10'
+                }`}
+                title="Audio Sync: Highlights frames played by the active audio track on timeline markers. Click to switch track or toggle."
+              >
+                <Icons.Volume2 size={9} className={activeAudioForCurrentFrame ? 'text-cyan-400 animate-pulse' : 'text-indigo-400'} />
+                <span className="truncate max-w-[55px]">
+                  {activeAudioTrackId === 'all' ? 'All' : (audioTracks.find(t => t.id === activeAudioTrackId)?.name || 'Track')}
+                </span>
+                {activeAudioTrackId !== 'all' && (
+                  <span 
+                    className="w-1.5 h-1.5 rounded-full shrink-0" 
+                    style={{ backgroundColor: audioTracks.find(t => t.id === activeAudioTrackId)?.color || '#3b82f6' }} 
+                  />
+                )}
+              </button>
             </div>
           )}
         </div>
@@ -293,6 +398,8 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
             {rulerTicks.map((frameNum) => {
               const isMajor = (frameNum + 1) % 5 === 0 || frameNum === 0;
               const isCurrent = frameNum === currentFrameIndex;
+              const audioInfo = frameNum < frames.length ? getAudioForFrame(frameNum) : null;
+              const isAudioPlaying = Boolean(audioInfo && isCurrent);
 
               return (
                 <div
@@ -302,13 +409,39 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
                   }}
                   className={`w-7 h-full shrink-0 border-r border-[#262626] flex items-center justify-center relative cursor-pointer hover:bg-[#292929] ${
                     isCurrent ? 'bg-red-500/20 text-red-400 font-bold' : 'text-gray-400'
-                  }`}
+                  } ${audioInfo ? 'bg-indigo-950/30' : ''}`}
+                  title={audioInfo ? `Frame ${frameNum + 1} • Audio: ${audioInfo.primaryTrack.name} (+${audioInfo.offsetInTrack.toFixed(2)}s)` : `Frame ${frameNum + 1}`}
                 >
+                  {/* Audio Track Visual Ribbon on Ruler Marker */}
+                  {audioInfo && (
+                    <div 
+                      className={`absolute bottom-0 left-0 right-0 transition-all ${isAudioPlaying ? 'h-[3px]' : 'h-[2px]'}`}
+                      style={{ 
+                        backgroundColor: audioInfo.primaryTrack.color || '#3b82f6',
+                        boxShadow: isAudioPlaying ? `0 0 6px ${audioInfo.primaryTrack.color || '#3b82f6'}` : undefined
+                      }}
+                    />
+                  )}
+
                   {isMajor ? (
                     <span className="text-[10px] font-mono leading-none">{frameNum + 1}</span>
+                  ) : audioInfo ? (
+                    <span 
+                      className="w-1.5 h-1.5 rounded-full shrink-0 transition-all" 
+                      style={{ backgroundColor: audioInfo.primaryTrack.color || '#3b82f6' }} 
+                    />
                   ) : (
                     <span className="w-0.5 h-1 bg-[#444] rounded-full" />
                   )}
+
+                  {/* Audio tooltip & playing needle indicator */}
+                  {isAudioPlaying && audioInfo && (
+                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-1 py-0.2 bg-black/95 rounded text-[8px] font-bold text-cyan-300 ring-1 ring-cyan-400 flex items-center gap-0.5 shadow-lg z-30 pointer-events-none whitespace-nowrap animate-in fade-in zoom-in-90 duration-100">
+                      <Icons.Volume2 size={8} className="animate-pulse" />
+                      <span>{audioInfo.offsetInTrack.toFixed(1)}s</span>
+                    </div>
+                  )}
+
                   {isCurrent && (
                     <div className="absolute top-0 w-full h-1 bg-[#E34F26]" />
                   )}
@@ -333,6 +466,8 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
               const isCurrent = index === currentFrameIndex;
               const hasLayerContent = frame.layers && Object.values(frame.layers).some(url => Boolean(url && url.length > 50));
               const durationMult = frame.durationMultiplier || 1;
+              const audioInfo = getAudioForFrame(index);
+              const isAudioPlaying = Boolean(audioInfo && isCurrent);
 
               return (
                 <div
@@ -343,8 +478,25 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
                       ? 'bg-[#0078d7]/40 border-2 border-[#0078d7] shadow-inner' 
                       : 'bg-[#242424] hover:bg-[#2e2e2e]'
                   }`}
-                  title={`Frame ${index + 1} (${(index / fps).toFixed(2)}s)`}
+                  style={{
+                    ...(audioInfo ? {
+                      borderColor: isAudioPlaying ? (audioInfo.primaryTrack.color || '#3b82f6') : undefined,
+                      boxShadow: isAudioPlaying ? `0 0 10px ${audioInfo.primaryTrack.color || '#3b82f6'}aa` : undefined
+                    } : {})
+                  }}
+                  title={audioInfo ? `Frame ${index + 1} (${(index / fps).toFixed(2)}s) • Audio: ${audioInfo.primaryTrack.name} (+${audioInfo.offsetInTrack.toFixed(2)}s)` : `Frame ${index + 1} (${(index / fps).toFixed(2)}s)`}
                 >
+                  {/* Audio indicator stripe on frame cell */}
+                  {audioInfo && (
+                    <div 
+                      className={`absolute top-0 left-0 right-0 transition-all z-10 ${isAudioPlaying ? 'h-[3px] animate-pulse' : 'h-[2px]'}`}
+                      style={{ 
+                        backgroundColor: audioInfo.primaryTrack.color || '#3b82f6',
+                        boxShadow: isAudioPlaying ? `0 0 8px ${audioInfo.primaryTrack.color || '#3b82f6'}` : undefined
+                      }}
+                    />
+                  )}
+
                   {/* Keyframe Dot Symbol (Solid dot for content, hollow for blank) */}
                   <div className="mt-1">
                     {hasLayerContent ? (
@@ -363,12 +515,22 @@ export const AnimateTimeline: React.FC<AnimateTimelineProps> = ({
                     )}
                   </div>
 
-                  {/* Duration Tag */}
-                  {durationMult > 1 && (
+                  {/* Audio offset or Duration Tag */}
+                  {audioInfo ? (
+                    <span 
+                      className="text-[7px] font-bold px-0.5 rounded font-mono truncate max-w-[26px]"
+                      style={{ 
+                        backgroundColor: `${audioInfo.primaryTrack.color || '#3b82f6'}35`,
+                        color: audioInfo.primaryTrack.color || '#3b82f6'
+                      }}
+                    >
+                      {audioInfo.offsetInTrack.toFixed(1)}s
+                    </span>
+                  ) : durationMult > 1 ? (
                     <span className="text-[8px] bg-amber-500/30 text-amber-300 px-0.5 rounded font-mono">
                       {durationMult}x
                     </span>
-                  )}
+                  ) : null}
                 </div>
               );
             })}

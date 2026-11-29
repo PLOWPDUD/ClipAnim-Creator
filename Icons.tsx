@@ -134,7 +134,8 @@ import {
   ImagePlus,
   CheckSquare,
   Crop,
-  Edit3
+  Edit3,
+  Ruler
 } from 'lucide-react';
 
 const HalfCircle = ({ size = 20, className = '' }: { size?: number; className?: string }) => (
@@ -337,5 +338,6 @@ export const Icons = {
   ImagePlus,
   CheckSquare,
   Crop,
-  Edit3
+  Edit3,
+  Ruler
 };

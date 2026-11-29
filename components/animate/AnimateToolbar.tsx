@@ -32,6 +32,8 @@ interface AnimateToolbarProps {
   onOpenCodeEditor?: () => void;
   symmetryMode: SymmetryMode;
   onSelectSymmetryMode: (mode: SymmetryMode) => void;
+  isRulerMode?: boolean;
+  onToggleRulerMode?: () => void;
 }
 
 export const AnimateToolbar: React.FC<AnimateToolbarProps> = ({
@@ -43,6 +45,8 @@ export const AnimateToolbar: React.FC<AnimateToolbarProps> = ({
   onToggleGrid,
   isFocusMode,
   onToggleFocusMode,
+  isRulerMode = false,
+  onToggleRulerMode,
   hasSelection,
   onFlipHorizontal,
   onFlipVertical,
@@ -241,6 +245,21 @@ export const AnimateToolbar: React.FC<AnimateToolbarProps> = ({
         >
           <Icons.Grid size={14} />
         </button>
+
+        {/* Straight Line Ruler Toggle */}
+        {onToggleRulerMode && (
+          <button
+            onClick={onToggleRulerMode}
+            className={`p-1.5 rounded transition-colors ${
+              isRulerMode
+                ? 'text-cyan-400 bg-cyan-500/20 ring-1 ring-cyan-400/50 shadow-sm'
+                : 'text-gray-400 hover:text-white hover:bg-[#333]'
+            }`}
+            title="Straight Line Ruler (R / Hold Shift)"
+          >
+            <Icons.Ruler size={14} />
+          </button>
+        )}
 
         {/* Focus Mode */}
         <button

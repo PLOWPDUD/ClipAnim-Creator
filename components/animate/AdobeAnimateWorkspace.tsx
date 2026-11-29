@@ -147,6 +147,8 @@ interface AdobeAnimateWorkspaceProps {
   deviceType: 'mobile' | 'pc' | null;
   cameraMode: boolean;
   onToggleCameraMode: () => void;
+  isRulerMode?: boolean;
+  onToggleRulerMode?: () => void;
   onApplyMotionPath: (points: Point[]) => void;
   canvasRef: React.RefObject<CanvasAreaHandle>;
 }
@@ -265,6 +267,8 @@ export const AdobeAnimateWorkspace: React.FC<AdobeAnimateWorkspaceProps> = ({
   deviceType,
   cameraMode,
   onToggleCameraMode,
+  isRulerMode,
+  onToggleRulerMode,
   onApplyMotionPath,
   canvasRef
 }) => {
@@ -411,6 +415,8 @@ export const AdobeAnimateWorkspace: React.FC<AdobeAnimateWorkspaceProps> = ({
           onOpenCodeEditor={onOpenCodeEditor}
           symmetryMode={symmetryMode}
           onSelectSymmetryMode={onSelectSymmetryMode}
+          isRulerMode={isRulerMode}
+          onToggleRulerMode={onToggleRulerMode}
         />
 
         {/* Center Stage Canvas Area */}
@@ -452,6 +458,8 @@ export const AdobeAnimateWorkspace: React.FC<AdobeAnimateWorkspaceProps> = ({
             cameraMode={cameraMode}
             onToggleCameraMode={onToggleCameraMode}
             symmetryMode={symmetryMode}
+            isRulerMode={isRulerMode}
+            onToggleRulerMode={onToggleRulerMode}
             onApplyMotionPath={onApplyMotionPath}
             actors={actors.filter(a => a.targetFrame === undefined || a.targetFrame === currentFrameIndex)}
             onSelectActor={onSelectActor || ((actorId) => onEnterSymbolEditMode?.(actorId))}

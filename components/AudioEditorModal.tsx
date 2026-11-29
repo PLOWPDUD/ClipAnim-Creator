@@ -55,6 +55,8 @@ export const AudioEditorModal: React.FC<AudioEditorModalProps> = ({
 
   const FRAME_WIDTH = 60 * zoom; 
   const totalDuration = frames.reduce((acc, f) => acc + (f.durationMultiplier || 1) / fps, 0);
+  const currentTime = currentFrameIndex / fps;
+  const activeAudioTrack = audioTracks.find(t => currentTime >= t.startTime && currentTime < t.startTime + t.duration);
 
   const handleAudioPointerDown = (e: React.PointerEvent, track: AudioTrack) => {
     e.stopPropagation();
@@ -419,6 +421,20 @@ export const AudioEditorModal: React.FC<AudioEditorModalProps> = ({
                    }}
                 >
                    <div className="w-3 h-3 bg-[#FF3B30] rounded-full absolute -top-1.5 -left-[5px] ring-4 ring-[#FF3B30]/20" />
+                   {activeAudioTrack && (
+                     <div 
+                       className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full text-[9px] font-bold text-white shadow-xl flex items-center gap-1 border backdrop-blur-md whitespace-nowrap animate-in fade-in zoom-in-95 pointer-events-none select-none"
+                       style={{ 
+                         backgroundColor: `${activeAudioTrack.color}33`,
+                         borderColor: `${activeAudioTrack.color}aa`,
+                         color: '#ffffff'
+                       }}
+                     >
+                       <Icons.Volume2 size={10} className="text-cyan-300 animate-pulse" />
+                       <span className="font-mono text-cyan-300">{(currentTime - activeAudioTrack.startTime).toFixed(2)}s</span>
+                       <span className="truncate max-w-[80px] text-gray-200">{activeAudioTrack.name}</span>
+                     </div>
+                   )}
                 </div>
               </div>
             )}
@@ -431,6 +447,19 @@ export const AudioEditorModal: React.FC<AudioEditorModalProps> = ({
          <div className="flex items-center gap-4">
             <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Project Duration: <span className="text-gray-300">{totalDuration.toFixed(2)}s</span></span>
             <span className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">FPS: <span className="text-gray-300">{fps}</span></span>
+            {activeAudioTrack && (
+              <span 
+                className="text-[9px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border shadow-sm"
+                style={{
+                  backgroundColor: `${activeAudioTrack.color}20`,
+                  borderColor: `${activeAudioTrack.color}60`,
+                  color: activeAudioTrack.color
+                }}
+              >
+                <Icons.Volume2 size={10} className="animate-pulse" />
+                <span>Audio Synced: {activeAudioTrack.name} ({(currentTime - activeAudioTrack.startTime).toFixed(2)}s)</span>
+              </span>
+            )}
          </div>
          <div className="text-[10px] text-gray-400 font-mono">
             {t('timeline.frames')} {currentFrameIndex + 1} / {frames.length}

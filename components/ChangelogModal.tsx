@@ -12,6 +12,18 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.3.5',
+    date: '2026-11-10',
+    type: 'patch',
+    changes: [
+      'Universal MP4 Playback Fix: Resolved "File is not playable / corrupted" error (0xc00d36c4) in Windows Media Player, Movies & TV, QuickTime, and mobile devices.',
+      'Mandatory H.264 IDR Keyframe Initialization: Fixed missing SPS/PPS avcC decoder configuration record by ensuring frame 0 is always encoded as an instantaneous decoder refresh (IDR) sync keyframe.',
+      'Standard H.264 Profile & Level Selection: Added Constrained Baseline Level 4.0 and Main Profile Level 4.0 candidates to support HD resolutions without level violation errors.',
+      'Planar AAC Audio Encoding: Fixed Float32 planar audio channel formatting (f32-planar) for WebCodecs audio encoder, preventing AAC encoding crashes.',
+      'Timeline Frame Hold & Duration Multipliers: Accurately syncs video timestamps with frame hold multipliers (durationMultiplier) and ensures minimum 1.0s video duration for short clips or single-frame paintings.'
+    ]
+  },
+  {
     version: '1.3.4',
     date: '2026-09-19',
     type: 'major',

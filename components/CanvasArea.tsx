@@ -60,6 +60,8 @@ interface CanvasAreaProps {
   onApplyMotionPath: (points: Point[]) => void;
   actors?: Actor[];
   onSelectActor?: (actorId: string) => void;
+  isRulerMode?: boolean;
+  onToggleRulerMode?: () => void;
 }
 
 const getMixBlendMode = (mode: GlobalCompositeOperation): any => {
@@ -148,7 +150,8 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
   symmetryMode,
   onApplyMotionPath,
   actors = [],
-  onSelectActor
+  onSelectActor,
+  isRulerMode = false,
 }, ref) => {
   const { t } = useTranslation();
   console.log('CanvasArea render', { layers, activeLayerId });
@@ -164,6 +167,21 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
   const marqueeRef = useRef<HTMLDivElement>(null);
   const lassoPoints = useRef<{x: number, y: number}[]>([]);
   const latestSelectionState = useRef<SelectionState | null>(null);
+
+  // Ruler straight line drawing state & refs
+  const lastRulerPoint = useRef<{ x: number; y: number } | null>(null);
+  const quickRulerTimer = useRef<any>(null);
+  const isQuickRulerSnapped = useRef<boolean>(false);
+  const holdStartPoint = useRef<{ x: number; y: number } | null>(null);
+  const [rulerHUD, setRulerHUD] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+    length: number;
+    angle: number;
+    isSnapped: boolean;
+  } | null>(null);
 
   const transform = useRef({ scale: 1, x: 0, y: 0, rotation: 0 });
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -211,6 +229,12 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
     symmetryLastPoints.current = {};
     motionPathPoints.current = [];
     canvasSnapshot.current = null;
+    setRulerHUD(null);
+    if (quickRulerTimer.current) {
+      clearTimeout(quickRulerTimer.current);
+      quickRulerTimer.current = null;
+    }
+    isQuickRulerSnapped.current = false;
 
     if (preStrokeCanvasSnapshot.current && activeCanvasRef.current) {
       const ctx = activeCanvasRef.current.getContext('2d');
@@ -531,6 +555,127 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
               ctx.globalAlpha = 1;
           }
       }
+  };
+
+  const calculateRulerTarget = (x0: number, y0: number, x1: number, y1: number, forceSnap?: boolean) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1) return { x: x1, y: y1, length: 0, angle: 0, isSnapped: false };
+
+    let deg = Math.atan2(dy, dx) * (180 / Math.PI);
+    if (deg < 0) deg += 360;
+
+    const SNAP_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315, 360];
+    let isSnapped = false;
+    let finalAngle = deg;
+
+    if (forceSnap) {
+      const nearest = Math.round(deg / 45) * 45;
+      finalAngle = (nearest % 360);
+      isSnapped = true;
+    } else {
+      for (const snap of SNAP_ANGLES) {
+        if (Math.abs(deg - snap) <= 6.5) {
+          finalAngle = snap % 360;
+          isSnapped = true;
+          break;
+        }
+      }
+    }
+
+    const rad = (finalAngle * Math.PI) / 180;
+    const snappedX = x0 + dist * Math.cos(rad);
+    const snappedY = y0 + dist * Math.sin(rad);
+
+    return {
+      x: isSnapped ? Math.round(snappedX) : Math.round(x1),
+      y: isSnapped ? Math.round(snappedY) : Math.round(y1),
+      length: Math.round(dist),
+      angle: Math.round(finalAngle),
+      isSnapped
+    };
+  };
+
+  const renderStraightRulerLine = (
+    ctx: CanvasRenderingContext2D,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    activeTool: ToolType,
+    activeBrush: BrushType,
+    isSelection: boolean
+  ) => {
+    if (activeTool === 'eraser') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.lineWidth = strokeWidth;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (activeBrush === 'pixel') {
+      drawPixelLine(ctx, x0, y0, x1, y1);
+      return;
+    }
+
+    if (activeBrush === 'spray') {
+      const dist = Math.hypot(x1 - x0, y1 - y0);
+      const steps = Math.max(1, Math.floor(dist / 2));
+      const density = Math.max(1, strokeWidth * 2);
+      ctx.fillStyle = color;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const px = x0 + (x1 - x0) * t;
+        const py = y0 + (y1 - y0) * t;
+        for (let i = 0; i < density; i++) {
+          const offsetX = (Math.random() - 0.5) * strokeWidth * 2;
+          const offsetY = (Math.random() - 0.5) * strokeWidth * 2;
+          if (offsetX * offsetX + offsetY * offsetY <= strokeWidth * strokeWidth) {
+            ctx.fillRect(px + offsetX, py + offsetY, 1, 1);
+          }
+        }
+      }
+      return;
+    }
+
+    // Standard brushes (pen, marker, highlighter, watercolor, oil, calligraphy)
+    ctx.save();
+    setupBrush(ctx);
+    if (isSelection) {
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  const renderSymmetricRulerLines = (
+    ctx: CanvasRenderingContext2D,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    activeTool: ToolType,
+    activeBrush: BrushType
+  ) => {
+    renderStraightRulerLine(ctx, x0, y0, x1, y1, activeTool, activeBrush, isDrawingOnSelectionRef.current);
+    if (symmetryMode !== 'none' && !isDrawingOnSelectionRef.current) {
+      if (symmetryMode === 'horizontal') {
+        renderStraightRulerLine(ctx, canvasWidth - x0, y0, canvasWidth - x1, y1, activeTool, activeBrush, false);
+      } else if (symmetryMode === 'vertical') {
+        renderStraightRulerLine(ctx, x0, canvasHeight - y0, x1, canvasHeight - y1, activeTool, activeBrush, false);
+      }
+    }
   };
 
   const pickColor = (x: number, y: number) => {
@@ -912,26 +1057,63 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
     }
 
     isDrawing.current = true;
-    drawStart.current = { x: drawX, y: drawY };
+    
+    // Check if Shift-connecting to previous stroke endpoint for consecutive straight lines
+    const canConnectRuler = (isRulerMode || e.shiftKey) && lastRulerPoint.current && e.shiftKey && !isActuallyDrawingOnSelection && (tool === 'pen' || tool === 'eraser');
+    const startPointX = canConnectRuler && lastRulerPoint.current ? lastRulerPoint.current.x : drawX;
+    const startPointY = canConnectRuler && lastRulerPoint.current ? lastRulerPoint.current.y : drawY;
+
+    drawStart.current = { x: startPointX, y: startPointY };
     lastPoint.current = { x: drawX, y: drawY };
     points.current = [{ x: drawX, y: drawY }];
+
+    // Always capture snapshot so ruler mode or quick snap can restore pristine canvas without artifacts
+    canvasSnapshot.current = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
 
     // Initialize symmetry points
     symmetryLastPoints.current = {};
     symmetryPathPoints.current = {};
     if (symmetryMode !== 'none' && !isActuallyDrawingOnSelection) {
         if (symmetryMode === 'horizontal') {
-            symmetryLastPoints.current['h'] = { x: canvasWidth - drawX, y: drawY };
-            symmetryPathPoints.current['h'] = [{ x: canvasWidth - drawX, y: drawY }];
+            symmetryLastPoints.current['h'] = { x: canvasWidth - startPointX, y: startPointY };
+            symmetryPathPoints.current['h'] = [{ x: canvasWidth - startPointX, y: startPointY }];
         } else if (symmetryMode === 'vertical') {
-            symmetryLastPoints.current['v'] = { x: drawX, y: canvasHeight - drawY };
-            symmetryPathPoints.current['v'] = [{ x: drawX, y: canvasHeight - drawY }];
+            symmetryLastPoints.current['v'] = { x: startPointX, y: canvasHeight - startPointY };
+            symmetryPathPoints.current['v'] = [{ x: startPointX, y: canvasHeight - startPointY }];
         }
     }
 
-    if (tool === 'shape') {
-        canvasSnapshot.current = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
-    } else {
+    // Initialize quick-hold snap timer
+    isQuickRulerSnapped.current = false;
+    holdStartPoint.current = { x: drawX, y: drawY };
+    if (quickRulerTimer.current) {
+        clearTimeout(quickRulerTimer.current);
+        quickRulerTimer.current = null;
+    }
+    if ((tool === 'pen' || tool === 'eraser') && !isRulerMode && !e.shiftKey) {
+        quickRulerTimer.current = setTimeout(() => {
+            if (isDrawing.current && (tool === 'pen' || tool === 'eraser')) {
+                isQuickRulerSnapped.current = true;
+                const activeContext = isDrawingOnSelectionRef.current ? selectionCanvasRef.current?.getContext('2d') : activeCanvasRef.current?.getContext('2d');
+                if (activeContext && canvasSnapshot.current && drawStart.current) {
+                    activeContext.putImageData(canvasSnapshot.current, 0, 0);
+                    const { x: snapX, y: snapY, length, angle, isSnapped } = calculateRulerTarget(drawStart.current.x, drawStart.current.y, drawX, drawY, false);
+                    renderSymmetricRulerLines(activeContext, drawStart.current.x, drawStart.current.y, snapX, snapY, tool, brushType);
+                    setRulerHUD({
+                        startX: drawStart.current.x,
+                        startY: drawStart.current.y,
+                        currentX: snapX,
+                        currentY: snapY,
+                        length,
+                        angle,
+                        isSnapped
+                    });
+                }
+            }
+        }, 420);
+    }
+
+    if (tool !== 'shape') {
         setupBrush(ctx);
         if (tool === 'eraser' && isDrawingOnSelectionRef.current) {
             ctx.globalCompositeOperation = 'destination-out';
@@ -1674,6 +1856,33 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                 ctx.ellipse(cx, cy, rx * 0.5, ry * 0.5, 0, 0, 2 * Math.PI, true);
             }
             ctx.stroke();
+        } else if ((isRulerMode || e.shiftKey || isQuickRulerSnapped.current) && (tool === 'pen' || tool === 'eraser')) {
+            // Straight Line Ruler Mode: Draw pure, undisrupted straight lines like a physical ruler
+            if (drawStart.current) {
+                if (canvasSnapshot.current) {
+                    ctx.putImageData(canvasSnapshot.current, 0, 0);
+                }
+                const startX = drawStart.current.x;
+                const startY = drawStart.current.y;
+                const { x: targetX, y: targetY, length, angle, isSnapped } = calculateRulerTarget(startX, startY, drawX, drawY, e.shiftKey);
+                renderSymmetricRulerLines(ctx, startX, startY, targetX, targetY, tool, brushType);
+                setRulerHUD({
+                    startX,
+                    startY,
+                    currentX: targetX,
+                    currentY: targetY,
+                    length,
+                    angle,
+                    isSnapped
+                });
+
+                if (isDrawingOnSelectionRef.current && maskImageRef.current) {
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'destination-in';
+                    ctx.drawImage(maskImageRef.current, 0, 0, ctx.canvas.width, ctx.canvas.height);
+                    ctx.restore();
+                }
+            }
         } else if (tool === 'pen' && brushType === 'pixel') {
              if (lastPoint.current) {
                  drawPixelLine(ctx, lastPoint.current.x, lastPoint.current.y, drawX, drawY);
@@ -1713,6 +1922,39 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                 activeCtx.stroke();
             }
         } else if (tool === 'pen' || tool === 'eraser') {
+            if (rulerHUD) {
+                setRulerHUD(null);
+            }
+
+            // Quick-Hold auto-snap: if the user holds their stylus still at any point for 420ms, snap to ruler line
+            if (!isRulerMode && !e.shiftKey && !isQuickRulerSnapped.current) {
+                const hDist = holdStartPoint.current ? Math.hypot(drawX - holdStartPoint.current.x, drawY - holdStartPoint.current.y) : 999;
+                if (hDist > 5) {
+                    holdStartPoint.current = { x: drawX, y: drawY };
+                    if (quickRulerTimer.current) clearTimeout(quickRulerTimer.current);
+                    quickRulerTimer.current = setTimeout(() => {
+                        if (isDrawing.current && (tool === 'pen' || tool === 'eraser')) {
+                            isQuickRulerSnapped.current = true;
+                            const activeContext = isDrawingOnSelectionRef.current ? selectionCanvasRef.current?.getContext('2d') : activeCanvasRef.current?.getContext('2d');
+                            if (activeContext && canvasSnapshot.current && drawStart.current) {
+                                activeContext.putImageData(canvasSnapshot.current, 0, 0);
+                                const { x: snapX, y: snapY, length, angle, isSnapped } = calculateRulerTarget(drawStart.current.x, drawStart.current.y, drawX, drawY, false);
+                                renderSymmetricRulerLines(activeContext, drawStart.current.x, drawStart.current.y, snapX, snapY, tool, brushType);
+                                setRulerHUD({
+                                    startX: drawStart.current.x,
+                                    startY: drawStart.current.y,
+                                    currentX: snapX,
+                                    currentY: snapY,
+                                    length,
+                                    angle,
+                                    isSnapped
+                                });
+                            }
+                        }
+                    }, 420);
+                }
+            }
+
             // Get the last registered smoothed point
             const lastSmoothed = points.current[points.current.length - 1] || { x: drawX, y: drawY };
             
@@ -2112,10 +2354,31 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
     dragStart.current = null;
     initialSelection.current = null;
 
+    if (quickRulerTimer.current) {
+        clearTimeout(quickRulerTimer.current);
+        quickRulerTimer.current = null;
+    }
+    const hadRulerHUD = !!rulerHUD;
+    if (rulerHUD) {
+        lastRulerPoint.current = { x: rulerHUD.currentX, y: rulerHUD.currentY };
+        setRulerHUD(null);
+    } else if (drawStart.current) {
+        lastRulerPoint.current = { x: drawStart.current.x, y: drawStart.current.y };
+    }
+    isQuickRulerSnapped.current = false;
+
     if (isDrawing.current) {
         const ctx = isDrawingOnSelectionRef.current ? selectionCanvasRef.current?.getContext('2d') : activeCanvasRef.current?.getContext('2d');
         if (ctx) {
-            if ((tool === 'pen' && brushType !== 'spray' && brushType !== 'pixel') || tool === 'eraser') {
+            if (hadRulerHUD) {
+                ctx.closePath();
+                ctx.globalCompositeOperation = 'source-over';
+                if (!isDrawingOnSelectionRef.current) saveCanvas();
+                else {
+                    const newUrl = selectionCanvasRef.current?.toDataURL();
+                    if (newUrl) onSelectionUpdate({ ...selection!, dataUrl: newUrl });
+                }
+            } else if ((tool === 'pen' && brushType !== 'spray' && brushType !== 'pixel') || tool === 'eraser') {
                 if (!hasMoved.current && drawStart.current) {
                     ctx.lineTo(drawStart.current.x, drawStart.current.y);
                     
@@ -2718,6 +2981,100 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                     placeholder={t('canvas.typePlaceholder')}
                     autoFocus
                 />
+            )}
+
+            {/* Visual Ruler HUD Overlay */}
+            {rulerHUD && (
+                <>
+                    <svg 
+                        className="absolute inset-0 pointer-events-none z-[190] overflow-visible"
+                        width={canvasWidth}
+                        height={canvasHeight}
+                        viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
+                    >
+                        {/* Guideline path */}
+                        <line 
+                            x1={rulerHUD.startX} 
+                            y1={rulerHUD.startY} 
+                            x2={rulerHUD.currentX} 
+                            y2={rulerHUD.currentY} 
+                            stroke={rulerHUD.isSnapped ? "#34C759" : "#007AFF"} 
+                            strokeWidth={Math.max(1.5, Math.min(4, strokeWidth / 2))} 
+                            strokeDasharray="5 3" 
+                        />
+                        
+                        {/* Start Anchor */}
+                        <circle 
+                            cx={rulerHUD.startX} 
+                            cy={rulerHUD.startY} 
+                            r={Math.max(4, Math.min(8, strokeWidth / 2 + 2))} 
+                            fill="#007AFF" 
+                            stroke="#ffffff" 
+                            strokeWidth="2" 
+                        />
+
+                        {/* End Anchor */}
+                        <circle 
+                            cx={rulerHUD.currentX} 
+                            cy={rulerHUD.currentY} 
+                            r={Math.max(5, Math.min(9, strokeWidth / 2 + 3))} 
+                            fill={rulerHUD.isSnapped ? "#34C759" : "#007AFF"} 
+                            stroke="#ffffff" 
+                            strokeWidth="2" 
+                        />
+
+                        {/* Metric Tick Marks along the ruler line */}
+                        {rulerHUD.length > 25 && (() => {
+                            const numTicks = Math.min(40, Math.floor(rulerHUD.length / 25));
+                            const rad = Math.atan2(rulerHUD.currentY - rulerHUD.startY, rulerHUD.currentX - rulerHUD.startX);
+                            const perpX = Math.cos(rad + Math.PI / 2);
+                            const perpY = Math.sin(rad + Math.PI / 2);
+                            const ticks = [];
+                            for (let i = 1; i <= numTicks; i++) {
+                                const t = (i * 25) / rulerHUD.length;
+                                if (t >= 0.98) break;
+                                const tx = rulerHUD.startX + (rulerHUD.currentX - rulerHUD.startX) * t;
+                                const ty = rulerHUD.startY + (rulerHUD.currentY - rulerHUD.startY) * t;
+                                const tickLen = (i % 4 === 0) ? 7 : 3.5;
+                                ticks.push(
+                                    <line
+                                        key={i}
+                                        x1={tx - perpX * tickLen}
+                                        y1={ty - perpY * tickLen}
+                                        x2={tx + perpX * tickLen}
+                                        y2={ty + perpY * tickLen}
+                                        stroke={rulerHUD.isSnapped ? "rgba(52, 199, 89, 0.85)" : "rgba(255, 255, 255, 0.75)"}
+                                        strokeWidth="1.5"
+                                    />
+                                );
+                            }
+                            return ticks;
+                        })()}
+                    </svg>
+
+                    {/* Floating Ruler Measurement Badge */}
+                    <div 
+                        className="absolute pointer-events-none z-[195] -translate-x-1/2 -translate-y-full mb-3 select-none"
+                        style={{
+                            left: `${(rulerHUD.startX + rulerHUD.currentX) / 2}px`,
+                            top: `${(rulerHUD.startY + rulerHUD.currentY) / 2 - 14}px`
+                        }}
+                    >
+                        <div className="bg-[#121214]/95 text-white text-[11px] font-mono font-bold px-2.5 py-1.5 rounded-xl border border-white/20 shadow-2xl flex items-center gap-2 backdrop-blur-md">
+                            <Icons.Ruler size={13} className={rulerHUD.isSnapped ? "text-emerald-400" : "text-blue-400"} />
+                            <span className="text-gray-200">{rulerHUD.length}px</span>
+                            <span className="text-gray-500">•</span>
+                            <span className={rulerHUD.isSnapped ? "text-emerald-400 font-bold" : "text-blue-300"}>
+                                {rulerHUD.angle}°
+                                {rulerHUD.isSnapped && (
+                                    <span className="ml-1 text-[9px] px-1 py-0.5 rounded bg-emerald-500/25 text-emerald-300 uppercase tracking-wider">
+                                        Snap
+                                    </span>
+                                )}
+                            </span>
+                        </div>
+                    </div>
+                </>
             )}
         </div>
         

@@ -51,6 +51,8 @@ interface ToolbarProps {
   customBrushes: string[];
   onAddCustomBrush: (brush: string) => void;
   isPainting?: boolean;
+  isRulerMode?: boolean;
+  onToggleRulerMode?: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -99,7 +101,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onSelectSymmetryMode,
   customBrushes,
   onAddCustomBrush,
-  isPainting
+  isPainting,
+  isRulerMode = false,
+  onToggleRulerMode
 }) => {
   const { t } = useTranslation();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -466,6 +470,23 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <Icons.Grid size={20} />
             </button>
 
+            {/* Straight Line Ruler Toggle */}
+            <button
+              id="tour-toolbar-ruler"
+              onClick={onToggleRulerMode}
+              className={`p-2.5 rounded-xl transition-all shrink-0 relative group ${
+                isRulerMode 
+                  ? 'text-white bg-blue-600 shadow-lg ring-2 ring-blue-400/50 scale-105' 
+                  : 'text-gray-400 hover:text-white hover:bg-gray-800'
+              }`}
+              title="Straight Line Ruler (R / Hold Shift to draw ruler lines)"
+            >
+              <Icons.Ruler size={20} />
+              {isRulerMode && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse border border-gray-900" />
+              )}
+            </button>
+
             <button
               onClick={onToggleFocusMode}
               className={`p-2.5 rounded-xl transition-colors shrink-0 ${
@@ -680,12 +701,37 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 </div>
                 <input type="range" min="0" max="100" value={smoothing} onChange={(e) => onChangeSmoothing(Number(e.target.value))} className="w-full accent-[var(--accent-color)] h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer" />
             </div>
+
+            {/* Straight Ruler Toggle inside Brush Settings */}
+            <div className="pt-2 border-t border-gray-700/80">
+                <button
+                    onClick={onToggleRulerMode}
+                    className={`w-full py-2 px-3 rounded-xl flex items-center justify-between text-xs font-bold transition-all ${
+                        isRulerMode
+                            ? 'bg-blue-600/90 text-white shadow-md border border-blue-400/30'
+                            : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700 border border-transparent'
+                    }`}
+                >
+                    <div className="flex items-center gap-2">
+                        <Icons.Ruler size={16} className={isRulerMode ? 'text-cyan-200' : 'text-gray-400'} />
+                        <span>Straight Line Ruler</span>
+                    </div>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                        isRulerMode ? 'bg-black/30 text-cyan-200 font-bold' : 'bg-gray-900 text-gray-400'
+                    }`}>
+                        {isRulerMode ? 'ON (R)' : 'OFF (R)'}
+                    </span>
+                </button>
+                <p className="text-[10px] text-gray-400 mt-1 pl-1 leading-tight">
+                    Hold <kbd className="bg-black/50 border border-gray-700 px-1 py-0.2 rounded font-mono text-gray-300">Shift</kbd> or pause stylus for instant ruler lines & angle snapping.
+                </p>
+            </div>
         </div>
       )}
 
       {/* Popover: Eraser Settings */}
       {activePopover === 'eraser' && (
-        <div className="fixed bg-[#222222] p-4 rounded-2xl shadow-2xl w-56 border border-gray-700/80 z-50 flex flex-col gap-3.5 text-gray-200 animate-in fade-in zoom-in-95 duration-150" style={{ top: popoverPos.top, left: popoverPos.left, transform: 'translateY(-50%)' }}>
+        <div className="fixed bg-[#222222] p-4 rounded-2xl shadow-2xl w-60 border border-gray-700/80 z-50 flex flex-col gap-3.5 text-gray-200 animate-in fade-in zoom-in-95 duration-150" style={{ top: popoverPos.top, left: popoverPos.left, transform: 'translateY(-50%)' }}>
             <div className="flex items-center justify-between border-b border-gray-700/80 pb-2">
               <span className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Icons.Eraser size={15} className="text-red-400" />
@@ -701,6 +747,31 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     <span className="text-white font-mono">{strokeWidth}px</span>
                 </div>
                 <input type="range" min="1" max="100" value={strokeWidth} onChange={(e) => onChangeStrokeWidth(Number(e.target.value))} className="w-full accent-[var(--accent-color)] h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer" />
+            </div>
+
+            {/* Straight Ruler Toggle inside Eraser Settings */}
+            <div className="pt-2 border-t border-gray-700/80">
+                <button
+                    onClick={onToggleRulerMode}
+                    className={`w-full py-2 px-3 rounded-xl flex items-center justify-between text-xs font-bold transition-all ${
+                        isRulerMode
+                            ? 'bg-blue-600/90 text-white shadow-md border border-blue-400/30'
+                            : 'bg-gray-800/80 text-gray-300 hover:bg-gray-700 border border-transparent'
+                    }`}
+                >
+                    <div className="flex items-center gap-2">
+                        <Icons.Ruler size={16} className={isRulerMode ? 'text-cyan-200' : 'text-gray-400'} />
+                        <span>Straight Line Ruler</span>
+                    </div>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                        isRulerMode ? 'bg-black/30 text-cyan-200 font-bold' : 'bg-gray-900 text-gray-400'
+                    }`}>
+                        {isRulerMode ? 'ON' : 'OFF'}
+                    </span>
+                </button>
+                <p className="text-[10px] text-gray-400 mt-1 pl-1 leading-tight">
+                    Erase straight undisrupted guidelines or clean cuts.
+                </p>
             </div>
         </div>
       )}

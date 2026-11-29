@@ -1,7 +1,9 @@
 import express, { Request, Response } from 'express';
+import http from 'node:http';
 import path from 'node:path';
 
 const app = express();
+const server = http.createServer(app);
 
 // API Route: Advanced Freesound Proxy with Precise Filters & Search
 app.get('/api/search-sounds', async (req: Request, res: Response) => {
@@ -144,14 +146,26 @@ app.get('/api/test-freesound', async (_req, res) => {
 });
 
 async function startServer() {
-  const PORT = parseInt(process.env.PORT || '3000', 10);
+  const args = process.argv.slice(2);
+  let cliPort: number | null = null;
+  const portArgIndex = args.indexOf('--port');
+  if (portArgIndex !== -1 && args[portArgIndex + 1]) {
+    cliPort = parseInt(args[portArgIndex + 1], 10);
+  } else if (args[0] && !isNaN(Number(args[0]))) {
+    cliPort = parseInt(args[0], 10);
+  }
+  // In development, dev server must run on port 3000 unless explicit CLI argument is passed
+  const PORT = cliPort || (process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== 'production') {
     try {
       const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: { 
+          middlewareMode: true,
+          hmr: { server },
+        },
         appType: 'spa',
       });
       app.use(vite.middlewares);
@@ -171,7 +185,9 @@ async function startServer() {
   // Only listen if not in a serverless environment (like Vercel)
   // Vercel handles the listening part themselves
   if (process.env.NODE_ENV !== 'production' || !process.env.VERCEL) {
-    app.listen(PORT, '0.0.0.0', () => {
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log(`  ➜  Local:   http://localhost:${PORT}/`);
+      console.log(`  ➜  Network: http://0.0.0.0:${PORT}/`);
       console.log(`Server running at http://localhost:${PORT}`);
     });
   }

@@ -6,7 +6,6 @@ import {
   InteractiveMiniCanvas,
   TweeningCurveSimulator,
   GameScriptSimulator,
-  LipSyncPhonemeSimulator,
   SymbolFrameBindingSimulator,
   SpritesheetAtlasSimulator
 } from './tutorial/TutorialSimulators';
@@ -37,7 +36,7 @@ interface Lesson {
     title: string;
     description: string;
     tip?: string;
-    demoType?: 'bouncingBall' | 'miniCanvas' | 'layers' | 'timeline' | 'tweening' | 'gameScript' | 'lipSync' | 'symbolBinding' | 'spritesheet';
+    demoType?: 'bouncingBall' | 'miniCanvas' | 'layers' | 'timeline' | 'tweening' | 'gameScript' | 'symbolBinding' | 'spritesheet';
   }[];
 }
 
@@ -54,7 +53,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Practice Sandbox mode state
-  const [sandboxTool, setSandboxTool] = useState<'squash' | 'canvas' | 'tween' | 'game' | 'lipsync' | 'symbols' | 'spritesheet'>('squash');
+  const [sandboxTool, setSandboxTool] = useState<'squash' | 'canvas' | 'tween' | 'game' | 'symbols' | 'spritesheet'>('squash');
 
   // Quiz state for the active lesson
   const [selectedQuizAnswer, setSelectedQuizAnswer] = useState<number | null>(null);
@@ -273,6 +272,56 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
       ]
     },
     {
+      id: 'wand-gaps-guide',
+      category: 'drawing',
+      title: 'Magic Wand, Gap Selections & Pasting Images',
+      duration: '4 min',
+      icon: Icons.Wand2,
+      summary: 'Master enclosed gap detection, multi-gap selection/deselection, pasting images into wand cavities, and manual rotation/opacity transforms.',
+      keyTakeaways: [
+        'Click inside enclosed linework or background gaps with the Magic Wand (W) to auto-select color regions.',
+        'Click additional gaps to multi-select them; click an already-selected gap again to deselect it cleanly.',
+        'Paste any copied image (Ctrl+V) directly into selected gaps with perfect masking and aspect fitting.',
+        'Fine-tune selection opacity with the slider and rotate freely using the top knob, 360° slider, or 90° button.',
+      ],
+      quiz: {
+        question: 'How do you paste a copied photo or artwork into a cavity selected by the Magic Wand?',
+        options: [
+          'Select the gap with the Magic Wand, then press Ctrl+V or click "Paste into Gap" in the floating toolbar.',
+          'Export your canvas as a video and re-import it.',
+          'Double-click the brush tool.'
+        ],
+        correctIndex: 0,
+        explanation: 'Once you select one or more gaps with the Magic Wand (W), pressing Ctrl+V or clicking "Paste into Gap" automatically masks and fits the clipboard image into your selected bounds!'
+      },
+      steps: [
+        {
+          title: '1. Magic Wand (W) Gap Detection',
+          description: 'Select the Magic Wand tool (W). Click inside any enclosed area (like a character outline, window frame, or background space). ClipAnim performs a high-precision flood-fill to highlight that exact cavity.',
+          tip: 'You can also select the outer canvas gap to composite background textures behind your art.',
+          demoType: 'miniCanvas'
+        },
+        {
+          title: '2. Multi-Gap Selection & Deselecting',
+          description: 'Click multiple cavities to combine them into a single compound selection. If you clicked an area by accident, simply click it again to unselect that specific gap without losing the rest!',
+          tip: 'Use "Unselect All" on the floating toolbar or press Esc to clear all selected gaps.',
+          demoType: 'miniCanvas'
+        },
+        {
+          title: '3. Pasting Images Directly into Gaps',
+          description: 'Copy any image from your web browser or another layer (Ctrl+C). With your wand gap selected, press Ctrl+V or click "Paste into Gap". The image automatically scales and masks into the selected geometry.',
+          tip: 'On tablets and mobile, tapping the Paste icon in the selection toolbar opens your device photo gallery.',
+          demoType: 'miniCanvas'
+        },
+        {
+          title: '4. Manual Rotation Knob & Opacity Slider',
+          description: 'Drag the top circular knob above the selection box to rotate freely by hand. Or use the 0-360° slider and 90° quick rotate button. Slide the Opacity slider (0-100%) to blend semi-transparent overlays.',
+          tip: 'Press Enter or click Commit to bake the pasted graphic or transform onto your active canvas layer.',
+          demoType: 'miniCanvas'
+        }
+      ]
+    },
+    {
       id: 'symbols-frame-targets',
       category: 'advanced',
       title: 'Symbol Architecture & Target Frame Placement',
@@ -318,43 +367,43 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
     {
       id: 'audio-studio',
       category: 'audio',
-      title: 'Audio Studio, Microphone & Lip-Syncing',
+      title: 'Audio Studio, Microphone & Sound Timing',
       duration: '4 min',
       icon: Icons.Music,
-      summary: 'Add multi-track sound effects, record custom microphone voiceovers, view audio waveforms, and master phoneme lip-syncing.',
+      summary: 'Add multi-track sound effects, record custom microphone voiceovers, view audio waveforms, and sync audio cues to timeline frames.',
       keyTakeaways: [
         'Add multiple audio tracks for dialogue, sound effects, and background music.',
-        'Record microphone voiceovers directly inside ClipAnim with countdown triggers.',
-        'Match character mouth phonemes (A, E, O, U, M, F, L) to speech waveform peaks.',
+        'Audio-Sync markers dynamically highlight frames currently played by active audio tracks.',
+        'Use live microphone recording and the Sound Library to enrich animations with custom audio.',
       ],
       quiz: {
-        question: 'Which mouth shape should be drawn when a character pronounces "M", "B", or "P" sounds?',
+        question: 'How do Audio-Sync timeline frame markers help when aligning sound effects?',
         options: [
-          'Closed lips compressed together',
-          'Wide open circle',
-          'Teeth showing with mouth open wide'
+          'They highlight active audio frames with colored ribbons, live equalizer pulses, and millisecond timestamps.',
+          'They automatically delete all frames without audio.',
+          'They convert MP3 files into sprite sheets.'
         ],
         correctIndex: 0,
-        explanation: 'Bilabial sounds (M, B, P) require the upper and lower lips to compress tightly together before releasing sound.'
+        explanation: 'Audio-Sync markers highlight the exact playback span of active tracks across your timeline frames, making frame-accurate sound timing effortless.'
       },
       steps: [
         {
-          title: '1. Multi-Track Audio Timeline',
-          description: 'Click the Music note icon in the top navigation bar. Add background music tracks, sound effects, and voice tracks synced to timeline frames.',
-          tip: 'Drag the audio start marker to align sound effects (like a punch or footsteps) with exact visual action frames.',
-          demoType: 'lipSync'
+          title: '1. Multi-Track Audio Timeline & Frame Highlighting',
+          description: 'Click the Music note icon in the top navigation bar. Add background music tracks, sound effects, and voice tracks synced to timeline frames. On the timeline, audio-sync markers highlight the exact frame span with colored ribbons, animated equalizer waves, and millisecond timestamps (+0.4s) while playing or scrubbing.',
+          tip: 'Use the "♫ Sync" pill button on the timeline to isolate highlights to a single track (like Dialogue) or sync all tracks simultaneously.',
+          demoType: 'timeline'
         },
         {
           title: '2. Live Microphone Recording',
           description: 'Click the Mic icon to record your voice. ClipAnim counts down and captures live audio, automatically generating a waveform track.',
           tip: 'Wear headphones while recording voiceovers to avoid audio feedback loops.',
-          demoType: 'lipSync'
+          demoType: 'timeline'
         },
         {
-          title: '3. Phoneme Mouth Shapes for Lip-Sync',
-          description: 'Animate character mouth shapes matching each phoneme sound: A/AH (open), E/EE (wide), O/OH (round), M/B/P (closed lips), F/V (teeth on lip).',
-          tip: 'You only need 6-7 standard mouth phonemes to animate any spoken sentence in any language!',
-          demoType: 'lipSync'
+          title: '3. Sound Effects Library & Waveform Fades',
+          description: 'Browse the built-in Sound Library or import MP3/WAV clips. Adjust track volume, trim offsets, and smooth Fade-In / Fade-Out curves directly in the Audio Studio.',
+          tip: 'Use the split tool at the playhead to cut sound clips cleanly and match visual action beats.',
+          demoType: 'timeline'
         }
       ]
     },
@@ -1095,7 +1144,6 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                   {currentLesson.steps[activeStepIndex].demoType === 'miniCanvas' && <InteractiveMiniCanvas />}
                   {currentLesson.steps[activeStepIndex].demoType === 'tweening' && <TweeningCurveSimulator />}
                   {currentLesson.steps[activeStepIndex].demoType === 'gameScript' && <GameScriptSimulator />}
-                  {currentLesson.steps[activeStepIndex].demoType === 'lipSync' && <LipSyncPhonemeSimulator />}
                   {currentLesson.steps[activeStepIndex].demoType === 'symbolBinding' && <SymbolFrameBindingSimulator />}
                   {currentLesson.steps[activeStepIndex].demoType === 'spritesheet' && <SpritesheetAtlasSimulator />}
                   
@@ -1132,7 +1180,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                     Interactive Animation & Physics Sandbox
                   </h3>
                   <p className="text-xs text-gray-400">
-                    Freely experiment with physics, easing algorithms, drawing engines, lip-sync phonemes, and spritesheet packers.
+                    Freely experiment with physics, easing algorithms, drawing engines, symbol frame binding, and spritesheet packers.
                   </p>
                 </div>
 
@@ -1143,7 +1191,6 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                     { id: 'canvas', label: 'Drawing Canvas', icon: Icons.Brush },
                     { id: 'tween', label: 'Easing Curves', icon: Icons.Wand2 },
                     { id: 'game', label: 'Game Scripting', icon: Icons.Gamepad2 },
-                    { id: 'lipsync', label: 'Lip-Sync Mouths', icon: Icons.Music },
                     { id: 'symbols', label: 'Frame Binding', icon: Icons.Library },
                     { id: 'spritesheet', label: 'Starling XML', icon: Icons.FileArchive },
                   ].map(t => (
@@ -1169,7 +1216,6 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 {sandboxTool === 'canvas' && <InteractiveMiniCanvas />}
                 {sandboxTool === 'tween' && <TweeningCurveSimulator />}
                 {sandboxTool === 'game' && <GameScriptSimulator />}
-                {sandboxTool === 'lipsync' && <LipSyncPhonemeSimulator />}
                 {sandboxTool === 'symbols' && <SymbolFrameBindingSimulator />}
                 {sandboxTool === 'spritesheet' && <SpritesheetAtlasSimulator />}
               </div>
@@ -1195,14 +1241,38 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                   </h4>
                   <div className="space-y-2.5 text-xs">
                     <ShortcutRow label="Brush / Freehand Drawing" keyText="B" />
+                    <ShortcutRow label="Straight Line Ruler Mode" keyText="R (or Hold Shift)" />
+                    <ShortcutRow label="Quick-Hold Straight Snap" keyText="Hold still 420ms at stroke end" />
+                    <ShortcutRow label="Consecutive Ruler Segments" keyText="Shift + Click canvas" />
                     <ShortcutRow label="Eraser Tool" keyText="E" />
                     <ShortcutRow label="Fill Bucket Tool" keyText="G" />
                     <ShortcutRow label="Eyedropper Color Picker" keyText="I" />
                     <ShortcutRow label="Rectangular Marquee Selection" keyText="V" />
                     <ShortcutRow label="Lasso Selection Tool" keyText="L" />
-                    <ShortcutRow label="Magic Wand Color Select" keyText="W" />
+                    <ShortcutRow label="Magic Wand & Gap Select" keyText="W" />
                     <ShortcutRow label="Geometric Shapes Tool" keyText="U" />
                     <ShortcutRow label="Text Caption Tool" keyText="T" />
+                    <ShortcutRow label="Increase / Decrease Brush Size" keyText="] and [" />
+                  </div>
+                </div>
+
+                {/* Selection Transforms & Gap Pasting */}
+                <div className="bg-[#1f1f23] border border-gray-800 rounded-3xl p-5 space-y-4">
+                  <h4 className="font-bold text-sm text-[var(--accent-color)] uppercase tracking-wider flex items-center gap-2 border-b border-gray-800 pb-2">
+                    <Icons.Wand2 size={16} />
+                    Selection Transforms & Gap Pasting
+                  </h4>
+                  <div className="space-y-2.5 text-xs">
+                    <ShortcutRow label="Detect & Select Wand Gap" keyText="W + Click" />
+                    <ShortcutRow label="Multi-Gap Compound Selection" keyText="Click multiple gaps" />
+                    <ShortcutRow label="Deselect Individual Gap" keyText="Click selected gap again" />
+                    <ShortcutRow label="Paste Image into Wand Gap" keyText="Ctrl + V (or Toolbar Paste)" />
+                    <ShortcutRow label="Copy / Cut Active Selection" keyText="Ctrl + C / Ctrl + X" />
+                    <ShortcutRow label="Freehand Rotation Handle" keyText="Drag Top Knob" />
+                    <ShortcutRow label="Rotate 360° & Quick 90°" keyText="Floating Toolbar Controls" />
+                    <ShortcutRow label="Selection Opacity Slider" keyText="0% – 100% in Toolbar" />
+                    <ShortcutRow label="Commit Transform onto Layer" keyText="Enter / Esc / Double Click" />
+                    <ShortcutRow label="Delete Active Selection" keyText="Delete / Backspace" />
                   </div>
                 </div>
 
@@ -1214,28 +1284,13 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                   </h4>
                   <div className="space-y-2.5 text-xs">
                     <ShortcutRow label="Pan Canvas Around" keyText="Right-Click Drag / Space + Drag" />
-                    <ShortcutRow label="Pinch Zoom / Precision Zoom" keyText="Ctrl + MouseWheel / Pinch" />
+                    <ShortcutRow label="Precision Zoom In / Out" keyText="Ctrl + MouseWheel / Pinch" />
                     <ShortcutRow label="Play / Pause Animation Preview" keyText="Spacebar" />
-                    <ShortcutRow label="Next Frame / Previous Frame" keyText="Right Arrow / Left Arrow" />
+                    <ShortcutRow label="Next / Previous Frame" keyText="Right Arrow (.) / Left Arrow (,)" />
+                    <ShortcutRow label="Insert Blank Keyframe" keyText="N" />
                     <ShortcutRow label="Toggle Onion Skinning" keyText="O" />
                     <ShortcutRow label="Toggle Alignment Grid" keyText="G (when brush idle)" />
                     <ShortcutRow label="Toggle Zen Focus Mode" keyText="F" />
-                  </div>
-                </div>
-
-                {/* Edit & Transform Actions */}
-                <div className="bg-[#1f1f23] border border-gray-800 rounded-3xl p-5 space-y-4">
-                  <h4 className="font-bold text-sm text-[var(--accent-color)] uppercase tracking-wider flex items-center gap-2 border-b border-gray-800 pb-2">
-                    <Icons.Scissors size={16} />
-                    Editing & Selections
-                  </h4>
-                  <div className="space-y-2.5 text-xs">
-                    <ShortcutRow label="Undo Last Stroke" keyText="Ctrl + Z" />
-                    <ShortcutRow label="Redo Stroke" keyText="Ctrl + Shift + Z" />
-                    <ShortcutRow label="Copy Selected Artwork" keyText="Ctrl + C" />
-                    <ShortcutRow label="Paste Artwork / External Image" keyText="Ctrl + V" />
-                    <ShortcutRow label="Delete Active Selection / Frame" keyText="Delete / Backspace" />
-                    <ShortcutRow label="Commit Selection onto Layer" keyText="Enter / Double Click" />
                   </div>
                 </div>
 
@@ -1243,12 +1298,16 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 <div className="bg-[#1f1f23] border border-gray-800 rounded-3xl p-5 space-y-4">
                   <h4 className="font-bold text-sm text-[var(--accent-color)] uppercase tracking-wider flex items-center gap-2 border-b border-gray-800 pb-2">
                     <Icons.Save size={16} />
-                    Project & Export Actions
+                    Project, Symbols & Timeline
                   </h4>
                   <div className="space-y-2.5 text-xs">
                     <ShortcutRow label="Save Project Instantly" keyText="Ctrl + S" />
+                    <ShortcutRow label="Undo / Redo Stroke" keyText="Ctrl + Z / Ctrl + Y (Ctrl+Shift+Z)" />
+                    <ShortcutRow label="Convert Selection to Symbol" keyText="Make Symbol / F8" />
+                    <ShortcutRow label="Bind Actor to Target Frame" keyText="+ Frame X in Symbol Panel" />
+                    <ShortcutRow label="Audio-Sync Track Filter" keyText="♫ Sync Button in Timeline Header" />
+                    <ShortcutRow label="Audio-Sync Live Playhead" keyText="Active Ribbon & Floating HUD" />
                     <ShortcutRow label="Open Export Movie Dialog" keyText="Ctrl + Shift + E" />
-                    <ShortcutRow label="Increase / Decrease Brush Size" keyText="] and [" />
                     <ShortcutRow label="Open Help & Tutorial Center" keyText="H or ?" />
                   </div>
                 </div>
@@ -1268,27 +1327,35 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               
               {[
                 {
+                  q: 'How do I draw straight undisrupted lines like a ruler?',
+                  a: 'ClipAnim offers several quick ways: 1) Press R or click the Ruler button in the toolbar to activate Ruler mode. 2) Hold Shift while drawing freehand with any brush or eraser. As you draw, an interactive Drafting HUD displays line length in pixels, angle in degrees, and magnetically snaps to 0°, 45°, 90°, and 180°. 3) On tablets or stylus pens, simply pause still for ~420ms at the end of any stroke to snap the line straight automatically! 4) Hold Shift and click the canvas to draw consecutive ruler segments.'
+                },
+                {
+                  q: 'How do I paste an image directly into a Magic Wand gap or cavity?',
+                  a: 'Click inside any enclosed linework or background region using the Magic Wand (W). Once selected, copy any image from your browser or another layer (Ctrl+C), then press Ctrl+V or click "Paste into Gap" on the floating selection toolbar. The image is instantly masked and scaled to fit the exact cavity bounds!'
+                },
+                {
+                  q: 'Can I select multiple gaps or deselect a gap I clicked by accident?',
+                  a: 'Yes! Clicking additional cavities adds them to your compound selection (with a live count badge in the toolbar). If you clicked a gap by mistake, simply click that same gap again with the Magic Wand to deselect it cleanly. You can also click "Unselect All" or press Esc.'
+                },
+                {
+                  q: 'How do I rotate and adjust the transparency of a selection or pasted image?',
+                  a: 'Drag the circular knob located directly above the top edge of your selection box to rotate freely by hand. You can also drag the 0–360° rotation slider or tap the 90° quick rotate button on the floating toolbar. Use the real-time Opacity slider (0% to 100%) to blend overlays or ghostly elements.'
+                },
+                {
+                  q: 'How do I place actors and interactive buttons on specific frames only?',
+                  a: 'Open the Symbol Panel, locate your symbol card, and click the "+ Frame X" button or adjust its targetFrame dropdown. This binds the actor strictly to that level, dialogue frame, or game screen.'
+                },
+                {
                   q: 'What is the best frame rate (FPS) to animate at?',
                   a: '12 FPS is the classic hand-drawn animation standard (known in traditional studios as "animating on twos" for 24fps film). It gives natural motion without requiring you to draw 60 individual pictures per second! For snappy action or video games, 24 FPS is ideal.'
                 },
                 {
-                  q: 'How do I place actors and buttons on specific frames only?',
-                  a: 'Open the Symbol Panel, locate your symbol card, and click the "+ Frame X" button or adjust its targetFrame dropdown. This binds the actor strictly to that level or question frame.'
+                  q: 'How do the Audio-Sync timeline frame markers work?',
+                  a: 'When you import or record audio tracks, ClipAnim calculates the exact playback span of each track across your timeline frames. Active audio frames display color-coded ribbons, track names, and audio timestamps (e.g., +0.35s). During playback or scrubbing, the currently playing frame card lights up with an animated soundwave halo and floating HUD badge so you can nail frame-accurate sound effects and action impacts.'
                 },
                 {
-                  q: 'How can I paste images from other websites or apps?',
-                  a: 'Simply copy any picture to your clipboard and press Ctrl+V in the editor (or tap the Paste icon in the top selection toolbar). On mobile phones, tapping Paste will open your gallery or clipboard seamlessly.'
-                },
-                {
-                  q: 'What is the difference between Painting and Animation projects?',
-                  a: 'Paintings are single-canvas illustrations optimized for digital drawing, concept art, and high-res illustration. Animations are multi-frame sequences with timelines, onion skinning, audio synchronization, and movie export.'
-                },
-                {
-                  q: 'How do I lip-sync character dialogue with voice audio?',
-                  a: 'Record or import your audio track in the Audio Studio. The visual waveform will show you exact speech peaks and syllable pauses so you can draw mouth phonemes matching each audio spike.'
-                },
-                {
-                  q: 'Where are my animations saved?',
+                  q: 'Where are my animations and drawings saved?',
                   a: 'ClipAnim automatically saves all your projects into your browser\'s local database (IndexedDB). For long-term backups, use the "Project Backup" export in Settings to download your .canim JSON archive.'
                 }
               ].map((faq, i) => (

@@ -32,17 +32,17 @@ import { VideoImportModal } from './components/VideoImportModal';
 import { TweenModal } from './components/TweenModal';
 import { FolderModal } from './components/FolderModal';
 import { MoveToFolderModal } from './components/MoveToFolderModal';
+import { BatchExportModal } from './components/BatchExportModal';
 import { compositeLayers, drawSelectionOntoCanvas, pasteImageIntoWandSelection } from './utils/drawingUtils';
 import { getLayerStats, renderTweenLayer, renderMotionPathStep } from './utils/motionBlurUtils';
 import { generateLiveHtmlGame } from './utils/htmlGameExporter';
 import { exportWindowsGameExe, exportDesktopGamePackageZip } from './utils/windowsExeExporter';
 import { exportAndroidApk, exportAndroidStudioProjectZip } from './utils/androidApkExporter';
+import { exportProjectToMp4Blob } from './utils/mp4Exporter';
 import { saveProjectToDB, loadProjectFromDB, getProjectList, deleteProjectFromDB, updateProjectFolderInDB } from './utils/db';
 
 // @ts-ignore
 import JSZip from 'jszip';
-// @ts-ignore
-import * as Mp4Muxer from 'mp4-muxer';
 
 const createDefaultLayer = (id = '1', name = 'Layer 1'): Layer => ({
   id,
@@ -83,6 +83,9 @@ export default function App() {
   const [savedProjects, setSavedProjects] = useState<ProjectMeta[]>([]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [exitConfirmMode, setExitConfirmMode] = useState<'menu' | 'page-close'>('menu');
+  const [isSavingBeforeExit, setIsSavingBeforeExit] = useState(false);
+  const [savedBeforeCloseBanner, setSavedBeforeCloseBanner] = useState(false);
 
   const [deviceType, setDeviceType] = useState<'mobile' | 'pc' | null>(() => {
     const saved = localStorage.getItem('clipanim_device_type');
@@ -216,11 +219,14 @@ export default function App() {
   const [homeSortBy, setHomeSortBy] = useState<'date' | 'name' | 'type'>('date');
   const [homeSortOrder, setHomeSortOrder] = useState<'asc' | 'desc'>('desc');
 
-  // Folder Modals
+  // Folder Modals & Batch Selection
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const [editingFolder, setEditingFolder] = useState<ProjectFolder | null>(null);
   const [movingProject, setMovingProject] = useState<{ id: string; name: string; folderId?: string | null } | null>(null);
   const [folderToDelete, setFolderToDelete] = useState<ProjectFolder | null>(null);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+  const [isBatchExportOpen, setIsBatchExportOpen] = useState(false);
   const [canvasSize, setCanvasSize] = useState({ width: 800, height: 600 });
   const [background, setBackground] = useState<BackgroundSettings>({ type: 'color', color: '#ffffff' });
   const [backgroundImage, setBackgroundImage] = useState<string | null>(null);
@@ -247,6 +253,7 @@ export default function App() {
   const [isLooping, setIsLooping] = useState(true);
   const [tool, setTool] = useState<ToolType>('pen');
   const [symmetryMode, setSymmetryMode] = useState<SymmetryMode>('none');
+  const [rulerMode, setRulerMode] = useState<boolean>(false);
   const [customBrushes, setCustomBrushes] = useState<string[]>([]);
   const [brushType, setBrushType] = useState<BrushType>('pen');
   const [shapeType, setShapeType] = useState<ShapeType>('rectangle');
@@ -380,8 +387,8 @@ export default function App() {
         const cmp = a.name.localeCompare(b.name);
         return homeSortOrder === 'desc' ? -cmp : cmp;
       } else if (homeSortBy === 'type') {
-        const typeA = a.type === 'painting' ? 'Painting' : 'Animation';
-        const typeB = b.type === 'painting' ? 'Painting' : 'Animation';
+        const typeA = a.type === 'painting' ? 'Painting' : a.type === 'game' ? 'Game' : 'Animation';
+        const typeB = b.type === 'painting' ? 'Painting' : b.type === 'game' ? 'Game' : 'Animation';
         const cmp = typeA.localeCompare(typeB);
         if (cmp !== 0) return homeSortOrder === 'desc' ? -cmp : cmp;
         return a.name.localeCompare(b.name);
@@ -391,6 +398,35 @@ export default function App() {
 
     return list;
   }, [savedProjects, currentFolderId, homeFilter, homeSearchQuery, homeSortBy, homeSortOrder]);
+
+  const selectedProjectsList = useMemo(
+    () => savedProjects.filter((p) => selectedProjectIds.includes(p.id)),
+    [savedProjects, selectedProjectIds]
+  );
+
+  const toggleProjectSelection = (id: string) => {
+    setSelectedProjectIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const allVisibleSelected =
+    displayProjects.length > 0 && displayProjects.every((p) => selectedProjectIds.includes(p.id));
+
+  const handleToggleSelectAllVisible = () => {
+    const visibleIds = displayProjects.map((p) => p.id);
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleIds);
+      setSelectedProjectIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+    } else {
+      setSelectedProjectIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleClearProjectSelection = () => {
+    setSelectedProjectIds([]);
+    setIsSelectMode(false);
+  };
 
   const displayFolders = useMemo(() => {
     if (currentFolderId !== null && homeFilter !== 'folders') {
@@ -420,7 +456,7 @@ export default function App() {
   // Auto-saver states (saves every 5 minutes = 300 seconds)
   const [autoSaveTimer, setAutoSaveTimer] = useState<number>(300);
   const [autoSaveStatus, setAutoSaveStatus] = useState<'idle' | 'warning' | 'saved'>('idle');
-  const saveProjectRef = useRef<(() => Promise<void>) | null>(null);
+  const saveProjectRef = useRef<(() => Promise<boolean> | Promise<void>) | null>(null);
   
   
   useEffect(() => {
@@ -2049,6 +2085,58 @@ export default function App() {
       return;
     }
 
+    if (format === 'mp4') {
+      try {
+        const currentProjectData: ProjectData = {
+          id: projectId,
+          name: projectName,
+          lastModified: Date.now(),
+          thumbnailUrl: '',
+          type: projectType,
+          folderId,
+          canvasSize,
+          background,
+          backgroundImage,
+          layers,
+          layerFolders,
+          frames,
+          fps,
+          audioTracks,
+          motionPaths: [],
+          onionSkinSettings,
+          actors,
+          projectSymbols,
+          projectScript,
+          touchButtons,
+          gameTemplate,
+        };
+
+        const { blob, ext } = await exportProjectToMp4Blob(currentProjectData, {
+          quality,
+          transparent,
+          isCancelled: () => isExportCancelledRef.current,
+          onProgress: (pct) => {
+            setExportProgress(pct);
+          },
+        });
+
+        const url = URL.createObjectURL(blob);
+        setExportedFile({ url, name: `${projectName}.${ext}`, blob });
+        setIsExporting(false);
+        setExportProgress(100);
+      } catch (err: any) {
+        if (err?.message === 'EXPORT_CANCELLED') {
+          setIsExporting(false);
+          return;
+        }
+        console.error('MP4 export failed', err);
+        alert(t('errors.mp4Error'));
+        setIsExporting(false);
+        setIsExportModalOpen(false);
+      }
+      return;
+    }
+
     const total = frames.length;
     const compositeFrames: string[] = [];
 
@@ -2063,407 +2151,7 @@ export default function App() {
       setExportProgress(Math.round(((i + 1) / total) * 30));
     }
 
-    if (format === 'mp4') {
-        const exportWidth = Math.max(2, Math.floor(canvasSize.width / 2) * 2);
-        const exportHeight = Math.max(2, Math.floor(canvasSize.height / 2) * 2);
-        const bitrateMap = {
-            low: 1_000_000,
-            medium: 4_000_000,
-            high: 10_000_000
-        };
-
-        let mp4ExportSuccess = false;
-
-        // 1. Attempt WebCodecs + mp4-muxer with standard H.264 (AVC1) profiles supported by Windows Media Player & QuickTime
-        if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
-            try {
-                // Standard H.264 (AVC1) video profile candidates
-                const videoCandidates = [
-                    { encoderCodec: 'avc1.42001e', muxerCodec: 'avc' as const }, // Baseline Profile Level 3.0
-                    { encoderCodec: 'avc1.42001f', muxerCodec: 'avc' as const }, // Baseline Profile Level 3.1
-                    { encoderCodec: 'avc1.4d401f', muxerCodec: 'avc' as const }, // Main Profile Level 3.1
-                    { encoderCodec: 'avc1.4d002a', muxerCodec: 'avc' as const }, // Main Profile Level 4.2
-                    { encoderCodec: 'avc1.64001f', muxerCodec: 'avc' as const }, // High Profile Level 3.1
-                    { encoderCodec: 'avc1.640028', muxerCodec: 'avc' as const }, // High Profile Level 4.0
-                ];
-
-                let selectedVideo: { encoderCodec: string; muxerCodec: 'avc' } | null = null;
-                for (const cand of videoCandidates) {
-                    try {
-                        const support = await VideoEncoder.isConfigSupported({
-                            codec: cand.encoderCodec,
-                            width: exportWidth,
-                            height: exportHeight,
-                            bitrate: bitrateMap[quality],
-                            framerate: fps,
-                            avc: { format: 'avc' }
-                        });
-                        if (support.supported) {
-                            selectedVideo = cand;
-                            break;
-                        }
-                    } catch {
-                        // ignore check error
-                    }
-                }
-
-                if (selectedVideo) {
-                    // Determine supported AAC audio codec
-                    let selectedAudio: { encoderCodec: string; muxerCodec: 'aac'; sampleRate: number } | null = null;
-                    if (audioTracks.length > 0 && typeof AudioEncoder !== 'undefined') {
-                        const audioCandidates = [
-                            { encoderCodec: 'mp4a.40.2', muxerCodec: 'aac' as const, sampleRate: 44100 },
-                            { encoderCodec: 'mp4a.40.2', muxerCodec: 'aac' as const, sampleRate: 48000 }
-                        ];
-
-                        for (const cand of audioCandidates) {
-                            try {
-                                const support = await AudioEncoder.isConfigSupported({
-                                    codec: cand.encoderCodec,
-                                    numberOfChannels: 2,
-                                    sampleRate: cand.sampleRate,
-                                    bitrate: 128_000
-                                });
-                                if (support.supported) {
-                                    selectedAudio = cand;
-                                    break;
-                                }
-                            } catch {
-                                // ignore check error
-                            }
-                        }
-                    }
-
-                    const muxer = new Mp4Muxer.Muxer({
-                        target: new Mp4Muxer.ArrayBufferTarget(),
-                        video: {
-                            codec: selectedVideo.muxerCodec,
-                            width: exportWidth,
-                            height: exportHeight
-                        },
-                        audio: selectedAudio ? {
-                            codec: selectedAudio.muxerCodec,
-                            numberOfChannels: 2,
-                            sampleRate: selectedAudio.sampleRate
-                        } : undefined,
-                        fastStart: 'in-memory',
-                        firstTimestampBehavior: 'offset',
-                    });
-
-                    const frameDurationMicroseconds = Math.round(1_000_000 / fps);
-
-                    const videoEncoder = new VideoEncoder({
-                        output: (chunk, meta) => {
-                            if (chunk.duration === null || chunk.duration === undefined || isNaN(chunk.duration) || chunk.duration <= 0) {
-                                const data = new Uint8Array(chunk.byteLength);
-                                chunk.copyTo(data);
-                                muxer.addVideoChunkRaw(
-                                    data,
-                                    chunk.type,
-                                    chunk.timestamp,
-                                    frameDurationMicroseconds,
-                                    meta
-                                );
-                            } else {
-                                muxer.addVideoChunk(chunk, meta);
-                            }
-                        },
-                        error: (e) => { console.error("VideoEncoder error", e); }
-                    });
-
-                    videoEncoder.configure({
-                        codec: selectedVideo.encoderCodec,
-                        width: exportWidth,
-                        height: exportHeight,
-                        bitrate: bitrateMap[quality],
-                        framerate: fps,
-                        avc: { format: 'avc' }
-                    });
-
-                    let audioEncoder: AudioEncoder | null = null;
-                    if (selectedAudio) {
-                        const targetSampleRate = selectedAudio.sampleRate;
-                        audioEncoder = new AudioEncoder({
-                            output: (chunk, meta) => {
-                                if (chunk.duration === null || chunk.duration === undefined || isNaN(chunk.duration) || chunk.duration <= 0) {
-                                    const data = new Uint8Array(chunk.byteLength);
-                                    chunk.copyTo(data);
-                                    const fallbackDuration = Math.round((1024 / targetSampleRate) * 1_000_000);
-                                    muxer.addAudioChunkRaw(
-                                        data,
-                                        chunk.type,
-                                        chunk.timestamp,
-                                        fallbackDuration,
-                                        meta
-                                    );
-                                } else {
-                                    muxer.addAudioChunk(chunk, meta);
-                                }
-                            },
-                            error: (e) => console.error("AudioEncoder error", e)
-                        });
-
-                        audioEncoder.configure({
-                            codec: selectedAudio.encoderCodec,
-                            numberOfChannels: 2,
-                            sampleRate: selectedAudio.sampleRate,
-                            bitrate: 128_000,
-                        });
-                    }
-
-                    const canvas = document.createElement('canvas');
-                    canvas.width = exportWidth;
-                    canvas.height = exportHeight;
-                    const ctx = canvas.getContext('2d');
-                    if (!ctx) throw new Error("No context");
-
-                    for (let i = 0; i < compositeFrames.length; i++) {
-                         if (isExportCancelledRef.current) {
-                             setIsExporting(false);
-                             return;
-                         }
-                         const img = new Image();
-                         await new Promise<void>((resolve) => { img.onload = () => resolve(); img.src = compositeFrames[i]; });
-                         
-                         ctx.clearRect(0, 0, exportWidth, exportHeight);
-                         if (background.type === 'gradient3' && background.gradientColors) {
-                            const gradient = ctx.createLinearGradient(0, 0, exportWidth, exportHeight);
-                            gradient.addColorStop(0, background.gradientColors[0]);
-                            gradient.addColorStop(0.5, background.gradientColors[1]);
-                            gradient.addColorStop(1, background.gradientColors[2]);
-                            ctx.fillStyle = gradient;
-                            ctx.fillRect(0, 0, exportWidth, exportHeight);
-                         } else if (background.color !== 'transparent') {
-                            ctx.fillStyle = background.color;
-                            ctx.fillRect(0, 0, exportWidth, exportHeight);
-                         }
-                         ctx.drawImage(img, 0, 0, exportWidth, exportHeight);
-
-                         const frame = new VideoFrame(canvas, {
-                             timestamp: Math.round((i * 1_000_000) / fps),
-                             duration: frameDurationMicroseconds
-                         });
-                         videoEncoder.encode(frame);
-                         frame.close();
-
-                         setExportProgress(30 + Math.round(((i + 1) / total) * 50));
-                    }
-
-                    await videoEncoder.flush();
-
-                    if (audioEncoder && selectedAudio) {
-                        const totalDuration = frames.reduce((acc, f) => acc + (f.durationMultiplier || 1) / fps, 0);
-                        const sampleRate = selectedAudio.sampleRate;
-                        const offlineCtx = new OfflineAudioContext(2, Math.max(1, Math.ceil(totalDuration * sampleRate)), sampleRate);
-                        
-                        for (const track of audioTracks) {
-                            try {
-                                const response = await fetch(track.url);
-                                const arrayBuffer = await response.arrayBuffer();
-                                const audioBuffer = await offlineCtx.decodeAudioData(arrayBuffer);
-                                
-                                const source = offlineCtx.createBufferSource();
-                                source.buffer = audioBuffer;
-                                
-                                const gainNode = offlineCtx.createGain();
-                                gainNode.gain.value = track.volume;
-                                
-                                if ((track.fadeIn ?? 0) > 0) {
-                                    gainNode.gain.setValueAtTime(0, track.startTime);
-                                    gainNode.gain.linearRampToValueAtTime(track.volume, track.startTime + (track.fadeIn ?? 0));
-                                }
-                                if ((track.fadeOut ?? 0) > 0) {
-                                    gainNode.gain.setValueAtTime(track.volume, track.startTime + track.duration - (track.fadeOut ?? 0));
-                                    gainNode.gain.linearRampToValueAtTime(0, track.startTime + track.duration);
-                                }
-                                
-                                source.connect(gainNode);
-                                gainNode.connect(offlineCtx.destination);
-                                source.start(track.startTime, track.offset, track.duration);
-                            } catch (e) {
-                                console.error("Audio mixing error", e);
-                            }
-                        }
-                        
-                        const renderedBuffer = await offlineCtx.startRendering();
-                        const channelData0 = renderedBuffer.getChannelData(0);
-                        const channelData1 = renderedBuffer.getChannelData(1);
-                        const bufferSize = 1024 * 8;
-                        
-                        for (let i = 0; i < renderedBuffer.length; i += bufferSize) {
-                            const size = Math.min(bufferSize, renderedBuffer.length - i);
-                            const interleaved = new Float32Array(size * 2);
-                            for (let j = 0; j < size; j++) {
-                                interleaved[j * 2] = channelData0[i + j];
-                                interleaved[j * 2 + 1] = channelData1[i + j];
-                            }
-                            
-                            const audioData = new AudioData({
-                                format: 'f32',
-                                sampleRate: sampleRate,
-                                numberOfFrames: size,
-                                numberOfChannels: 2,
-                                timestamp: (i / sampleRate) * 1000000,
-                                data: interleaved
-                            });
-                            audioEncoder.encode(audioData);
-                            audioData.close();
-                        }
-                        await audioEncoder.flush();
-                    }
-
-                    muxer.finalize();
-
-                    const { buffer } = muxer.target;
-                    const blob = new Blob([buffer], { type: 'video/mp4' });
-                    const url = URL.createObjectURL(blob);
-                    
-                    setExportedFile({ url, name: `${projectName}.mp4`, blob });
-                    setIsExporting(false);
-                    setExportProgress(100);
-                    mp4ExportSuccess = true;
-                }
-            } catch (webcodecsError) {
-                console.warn("WebCodecs MP4 export failed or unsupported in this browser environment, falling back to MediaRecorder", webcodecsError);
-            }
-        }
-
-        // 2. Universal Fallback using MediaRecorder if WebCodecs was unsupported or threw an error
-        if (!mp4ExportSuccess) {
-            try {
-                const exportCanvas = document.createElement('canvas');
-                exportCanvas.width = exportWidth;
-                exportCanvas.height = exportHeight;
-                const ctx = exportCanvas.getContext('2d');
-                
-                if (!ctx) throw new Error("Could not create canvas context");
-
-                const stream = exportCanvas.captureStream(fps);
-                
-                let audioContext: AudioContext | null = null;
-                let destination: MediaStreamAudioDestinationNode | null = null;
-                
-                if (audioTracks.length > 0) {
-                    audioContext = new AudioContext();
-                    destination = audioContext.createMediaStreamDestination();
-                    const audioTrack = destination.stream.getAudioTracks()[0];
-                    if (audioTrack) {
-                        stream.addTrack(audioTrack);
-                    }
-                }
-
-                const mp4MimeTypes = [
-                    'video/mp4;codecs=avc1',
-                    'video/mp4;codecs=avc1.42001e',
-                    'video/mp4;codecs=avc1.4d401f',
-                    'video/mp4;codecs=h264',
-                    'video/mp4'
-                ];
-
-                const supportedMp4Mime = mp4MimeTypes.find(type => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type));
-                const selectedMimeType = supportedMp4Mime || 'video/webm;codecs=vp9';
-                const isRealMp4 = Boolean(supportedMp4Mime);
-                const fileExt = isRealMp4 ? 'mp4' : 'webm';
-                const blobMimeType = isRealMp4 ? 'video/mp4' : 'video/webm';
-
-                const mediaRecorder = new MediaRecorder(stream, {
-                    mimeType: selectedMimeType,
-                    videoBitsPerSecond: bitrateMap[quality]
-                });
-
-                const chunks: BlobPart[] = [];
-                mediaRecorder.ondataavailable = (e) => {
-                    if (e.data.size > 0) chunks.push(e.data);
-                };
-
-                mediaRecorder.onstop = () => {
-                    const blob = new Blob(chunks, { type: blobMimeType });
-                    const url = URL.createObjectURL(blob);
-                    
-                    setExportedFile({ url, name: `${projectName}.${fileExt}`, blob });
-                    setIsExporting(false);
-                    setExportProgress(100);
-                };
-
-                mediaRecorder.start();
-
-                if (audioContext && destination) {
-                    for (const track of audioTracks) {
-                        try {
-                            const response = await fetch(track.url);
-                            const arrayBuffer = await response.arrayBuffer();
-                            const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-                            const source = audioContext.createBufferSource();
-                            source.buffer = audioBuffer;
-                            const gain = audioContext.createGain();
-                            gain.gain.value = track.volume;
-                            
-                            const startTime = audioContext.currentTime;
-                            
-                            if ((track.fadeIn ?? 0) > 0) {
-                                gain.gain.setValueAtTime(0, startTime + track.startTime);
-                                gain.gain.linearRampToValueAtTime(track.volume, startTime + track.startTime + (track.fadeIn ?? 0));
-                            }
-                            if ((track.fadeOut ?? 0) > 0) {
-                                gain.gain.setValueAtTime(track.volume, startTime + track.startTime + track.duration - (track.fadeOut ?? 0));
-                                gain.gain.linearRampToValueAtTime(0, startTime + track.startTime + track.duration);
-                            }
-                            
-                            source.connect(gain);
-                            gain.connect(destination);
-                            source.start(startTime + track.startTime, track.offset, track.duration);
-                        } catch (e) {
-                            console.error("Audio mixing error in MP4 fallback", e);
-                        }
-                    }
-                }
-
-                for (let i = 0; i < compositeFrames.length; i++) {
-                    if (isExportCancelledRef.current) {
-                        mediaRecorder.stop();
-                        setIsExporting(false);
-                        return;
-                    }
-                    const img = new Image();
-                    await new Promise<void>((resolve) => {
-                        img.onload = () => resolve();
-                        img.src = compositeFrames[i];
-                    });
-                    
-                    ctx.clearRect(0, 0, exportWidth, exportHeight);
-                    if (transparent) {
-                        // transparent canvas
-                    } else if (background.type === 'gradient3' && background.gradientColors) {
-                        const gradient = ctx.createLinearGradient(0, 0, exportWidth, exportHeight);
-                        gradient.addColorStop(0, background.gradientColors[0]);
-                        gradient.addColorStop(0.5, background.gradientColors[1]);
-                        gradient.addColorStop(1, background.gradientColors[2]);
-                        ctx.fillStyle = gradient;
-                        ctx.fillRect(0, 0, exportWidth, exportHeight);
-                    } else if (background.color !== 'transparent') {
-                        ctx.fillStyle = background.color;
-                        ctx.fillRect(0, 0, exportWidth, exportHeight);
-                    } else {
-                        ctx.fillStyle = '#ffffff';
-                        ctx.fillRect(0, 0, exportWidth, exportHeight);
-                    }
-                    ctx.drawImage(img, 0, 0, exportWidth, exportHeight);
-                    
-                    await new Promise(r => setTimeout(r, 1000 / fps));
-                    setExportProgress(30 + Math.round(((i + 1) / total) * 70));
-                }
-
-                await new Promise(r => setTimeout(r, 200));
-                mediaRecorder.stop();
-
-            } catch (fallbackErr: any) {
-                console.error("MP4 Fallback export failed", fallbackErr);
-                alert(t('errors.mp4Error'));
-                setIsExporting(false);
-                setIsExportModalOpen(false);
-            }
-        }
-    } else if (format === 'gif') {
+    if (format === 'gif') {
       try {
         const qualityMap = {
             low: 30,
@@ -2690,10 +2378,10 @@ export default function App() {
     }
   };
 
-  const saveProject = async () => {
+  const saveProject = async (): Promise<boolean> => {
       if (editingSymbolId) {
-          exitSymbolEditMode();
-          return;
+          await exitSymbolEditMode();
+          return false;
       }
       let thumb = '';
       if (frames.length > 0) {
@@ -2727,9 +2415,11 @@ export default function App() {
         const updatedList = await getProjectList();
         setSavedProjects(updatedList);
         setHasUnsavedChanges(false);
+        return true;
       } catch (e) {
           console.error(e);
           alert(t('errors.saveFailed'));
+          return false;
       }
   };
 
@@ -3087,6 +2777,7 @@ export default function App() {
           await deleteProjectFromDB(projectToDelete);
           const updatedList = await getProjectList();
           setSavedProjects(updatedList);
+          setSelectedProjectIds(prev => prev.filter(id => id !== projectToDelete));
           setProjectToDelete(null);
       } catch (e) {
           console.error("Failed to delete", e);
@@ -3161,14 +2852,86 @@ export default function App() {
   };
 
   const handleGoHome = () => {
-      if (hasUnsavedChanges) setShowExitConfirm(true);
-      else setView('menu');
+      if (hasUnsavedChanges || editingSymbolId !== null) {
+          setSavedBeforeCloseBanner(false);
+          setExitConfirmMode('menu');
+          setShowExitConfirm(true);
+      } else {
+          setView('menu');
+      }
   };
 
-  const confirmExit = (saveFirst: boolean) => {
-      if (saveFirst) saveProject().then(() => { setShowExitConfirm(false); setView('menu'); });
-      else { setShowExitConfirm(false); setView('menu'); }
+  const confirmExit = async (action: 'save-and-menu' | 'save-only' | 'discard') => {
+      if (action === 'discard') {
+          setHasUnsavedChanges(false);
+          setSavedBeforeCloseBanner(false);
+          setShowExitConfirm(false);
+          if (exitConfirmMode === 'menu') {
+              setView('menu');
+          }
+          return;
+      }
+
+      setIsSavingBeforeExit(true);
+      try {
+          if (editingSymbolId) {
+              await exitSymbolEditMode();
+              setSavedBeforeCloseBanner(false);
+              setIsSavingBeforeExit(false);
+              return;
+          }
+          const saved = await saveProject();
+          if (saved) {
+              if (action === 'save-and-menu') {
+                  setShowExitConfirm(false);
+                  setSavedBeforeCloseBanner(false);
+                  setView('menu');
+              } else {
+                  setSavedBeforeCloseBanner(true);
+              }
+          }
+      } finally {
+          setIsSavingBeforeExit(false);
+      }
   };
+
+  useEffect(() => {
+      if (view !== 'editor' || (!hasUnsavedChanges && !editingSymbolId)) return;
+
+      let postCancelTimer: number | null = null;
+
+      const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+          e.preventDefault();
+          e.returnValue = 'You have unsaved changes in your ClipAnim project. Are you sure you want to leave without saving?';
+
+          if (postCancelTimer !== null) {
+              window.clearTimeout(postCancelTimer);
+          }
+          // If the user cancels closing the browser tab, surface our Save & Leave dialog right away
+          postCancelTimer = window.setTimeout(() => {
+              setSavedBeforeCloseBanner(false);
+              setExitConfirmMode('page-close');
+              setShowExitConfirm(true);
+          }, 150);
+
+          return e.returnValue;
+      };
+
+      const clearTimer = () => {
+          if (postCancelTimer !== null) {
+              window.clearTimeout(postCancelTimer);
+              postCancelTimer = null;
+          }
+      };
+
+      window.addEventListener('beforeunload', handleBeforeUnload);
+      window.addEventListener('pagehide', clearTimer);
+      return () => {
+          clearTimer();
+          window.removeEventListener('beforeunload', handleBeforeUnload);
+          window.removeEventListener('pagehide', clearTimer);
+      };
+  }, [view, hasUnsavedChanges, editingSymbolId]);
 
   useEffect(() => {
     const handleWindowPaste = async (e: ClipboardEvent) => {
@@ -4147,6 +3910,11 @@ export default function App() {
         case 'Ctrl+c': handleCopy(); handled = true; break;
         case 'Ctrl+v': handlePaste(); handled = true; break;
         case 'Ctrl+x': handleCut(); handled = true; break;
+        case 'r':
+        case 'R':
+          setRulerMode(prev => !prev);
+          handled = true;
+          break;
         case 'h':
         case 'H':
         case '?':
@@ -4416,8 +4184,26 @@ export default function App() {
               </button>
             </div>
 
-            {/* Sorting Controls */}
+            {/* Sorting & Multi-Select Controls */}
             <div className="flex items-center gap-2.5 shrink-0 self-start sm:self-auto">
+              <button
+                onClick={() => setIsSelectMode((prev) => !prev)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                  isSelectMode || selectedProjectIds.length > 0
+                    ? 'bg-[var(--accent-color)] text-white border-[var(--accent-color)] shadow-md'
+                    : 'bg-gray-800/80 hover:bg-gray-700 text-gray-200 border-gray-700/80'
+                }`}
+                title="Select multiple animations, paintings, or games to batch export into a ZIP"
+              >
+                <Icons.CheckSquare size={14} />
+                <span>{isSelectMode ? 'Done Selecting' : 'Select Multiple'}</span>
+                {selectedProjectIds.length > 0 && (
+                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px] font-mono">
+                    {selectedProjectIds.length}
+                  </span>
+                )}
+              </button>
+
               <div className="flex items-center gap-1.5 bg-gray-800/80 border border-gray-700/80 rounded-xl px-3 py-1.5">
                 <Icons.ArrowUpDown size={14} className="text-gray-400" />
                 <span className="text-xs text-gray-400 font-medium">Sort by:</span>
@@ -4441,6 +4227,71 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* Batch Selection & MP4 ZIP Export Bar */}
+          {(isSelectMode || selectedProjectIds.length > 0) && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-gray-900/95 border border-gray-700/80 shadow-xl flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-150">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="font-black text-white flex items-center gap-1.5">
+                  <Icons.CheckSquare size={15} className="text-[var(--accent-color)]" />
+                  <span>
+                    {selectedProjectsList.length} {selectedProjectsList.length === 1 ? 'project' : 'projects'} selected
+                  </span>
+                </span>
+
+                {selectedProjectsList.length > 0 && (
+                  <div className="flex items-center gap-1.5 text-[10px]">
+                    {selectedProjectsList.filter(p => p.type !== 'painting' && p.type !== 'game').length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#FF3B30]/20 text-[#FF3B30] font-bold">
+                        {selectedProjectsList.filter(p => p.type !== 'painting' && p.type !== 'game').length} Anim
+                      </span>
+                    )}
+                    {selectedProjectsList.filter(p => p.type === 'painting').length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-bold">
+                        {selectedProjectsList.filter(p => p.type === 'painting').length} Painting
+                      </span>
+                    )}
+                    {selectedProjectsList.filter(p => p.type === 'game').length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold">
+                        {selectedProjectsList.filter(p => p.type === 'game').length} Game
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {displayProjects.length > 0 && (
+                  <button
+                    onClick={handleToggleSelectAllVisible}
+                    className="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 font-bold text-[11px] transition-colors"
+                  >
+                    {allVisibleSelected
+                      ? `Deselect All (${displayProjects.length})`
+                      : `Select All Visible (${displayProjects.length})`}
+                  </button>
+                )}
+
+                <button
+                  onClick={handleClearProjectSelection}
+                  className="px-2.5 py-1 rounded-lg bg-gray-800/60 hover:bg-gray-800 text-gray-400 hover:text-white font-bold text-[11px] transition-colors"
+                >
+                  Clear
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  disabled={selectedProjectsList.length === 0}
+                  onClick={() => setIsBatchExportOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF3B30] to-orange-500 hover:opacity-95 disabled:opacity-40 text-white text-xs font-black flex items-center gap-2 shadow-md transition-all"
+                >
+                  <Icons.FileArchive size={15} />
+                  <span>
+                    Batch Export (.zip){selectedProjectsList.length > 0 ? ` (${selectedProjectsList.length})` : ''}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
           <input ref={importFileRef} type="file" accept=".canim,.json,.clipanim" onChange={handleImportProjectFile} className="hidden" />
 
@@ -4622,24 +4473,37 @@ export default function App() {
                   const isGame = project.type === 'game';
                   const isEmptyGame = isGame && (project.gameTemplate === 'empty' || project.name.toLowerCase().includes('empty'));
                   const projectFolderObj = folders.find(f => f.id === project.folderId);
+                  const isSelected = selectedProjectIds.includes(project.id);
+                  const isSelectionActive = isSelectMode || selectedProjectIds.length > 0;
 
                   let ringClass = 'hover:ring-2 ring-[#FF3B30]/80';
-                  if (isPainting) ringClass = 'hover:ring-2 ring-purple-500/80';
+                  if (isSelected) ringClass = 'ring-2 ring-[var(--accent-color)] border-[var(--accent-color)] shadow-[0_0_24px_rgba(255,59,48,0.25)]';
+                  else if (isPainting) ringClass = 'hover:ring-2 ring-purple-500/80';
                   else if (isEmptyGame) ringClass = 'hover:ring-2 ring-emerald-500/80';
                   else if (isGame) ringClass = 'hover:ring-2 ring-cyan-500/80';
 
                   return (
                     <div
                       key={project.id}
-                      onClick={() => loadProject(project.id, project.name)}
-                      className={`relative group aspect-[4/3] bg-[#1e1e1e] rounded-2xl overflow-hidden cursor-pointer border border-gray-800 hover:border-gray-600 transition-all shadow-lg hover:shadow-2xl ${ringClass}`}
+                      onClick={() => {
+                        if (isSelectionActive) {
+                          toggleProjectSelection(project.id);
+                        } else {
+                          loadProject(project.id, project.name);
+                        }
+                      }}
+                      className={`relative group aspect-[4/3] bg-[#1e1e1e] rounded-2xl overflow-hidden cursor-pointer border ${
+                        isSelected ? 'border-[var(--accent-color)]' : 'border-gray-800 hover:border-gray-600'
+                      } transition-all shadow-lg hover:shadow-2xl ${ringClass}`}
                     >
                       {/* Thumbnail Preview */}
                       {project.thumbnailUrl ? (
                         <img
                           src={project.thumbnailUrl}
                           alt={project.name}
-                          className="w-full h-full object-cover opacity-85 group-hover:opacity-100 transition-opacity"
+                          className={`w-full h-full object-cover transition-opacity ${
+                            isSelected ? 'opacity-100' : 'opacity-85 group-hover:opacity-100'
+                          }`}
                         />
                       ) : (
                         <div className="w-full h-full bg-[radial-gradient(#2a2a2a_1px,transparent_1px)] [background-size:12px_12px] bg-[#141414] flex items-center justify-center text-gray-700">
@@ -4655,8 +4519,26 @@ export default function App() {
                         </div>
                       )}
 
-                      {/* DISTINCT TYPE BADGE (Top Left) */}
+                      {/* SELECTION CHECKBOX + DISTINCT TYPE BADGE (Top Left) */}
                       <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleProjectSelection(project.id);
+                          }}
+                          className={`w-6 h-6 rounded-lg flex items-center justify-center border transition-all shadow-md backdrop-blur-sm ${
+                            isSelected
+                              ? 'bg-[var(--accent-color)] border-white text-white opacity-100 scale-105'
+                              : isSelectionActive
+                              ? 'bg-black/75 border-gray-400 text-transparent hover:border-white opacity-100'
+                              : 'bg-black/75 border-gray-500 text-transparent hover:border-white opacity-100 md:opacity-0 group-hover:opacity-100'
+                          }`}
+                          title={isSelected ? 'Deselect project' : 'Select project for batch MP4 ZIP export'}
+                        >
+                          <Icons.Check size={14} className={isSelected ? 'opacity-100' : 'opacity-0'} />
+                        </button>
+
                         {isPainting ? (
                           <span className="bg-purple-600/95 text-white font-bold text-[10px] px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-md backdrop-blur-sm border border-purple-400/40">
                             <Icons.Palette size={12} />
@@ -4766,6 +4648,17 @@ export default function App() {
             }}
           />
 
+          {/* Batch Export Multiple Projects to ZIP Modal */}
+          <BatchExportModal
+            isOpen={isBatchExportOpen}
+            onClose={() => setIsBatchExportOpen(false)}
+            selectedProjects={selectedProjectsList}
+            onRemoveProject={(id) =>
+              setSelectedProjectIds((prev) => prev.filter((item) => item !== id))
+            }
+            onClearSelection={handleClearProjectSelection}
+          />
+
           {/* Delete Folder Confirm Dialog */}
           {folderToDelete && (
             <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[80] flex items-center justify-center p-4">
@@ -4812,11 +4705,20 @@ export default function App() {
               hasUnsavedChanges={hasUnsavedChanges}
               canvasWidth={canvasSize.width}
               canvasHeight={canvasSize.height}
-              setCanvasSize={setCanvasSize}
+              setCanvasSize={(size) => {
+                setCanvasSize(size);
+                setHasUnsavedChanges(true);
+              }}
               fps={fps}
-              setFps={setFps}
+              setFps={(nextFps) => {
+                setFps(nextFps);
+                setHasUnsavedChanges(true);
+              }}
               background={background}
-              setBackground={setBackground}
+              setBackground={(bg) => {
+                setBackground(bg);
+                setHasUnsavedChanges(true);
+              }}
               backgroundImage={backgroundImage}
               workspaceMode={workspaceMode}
               onSetWorkspaceMode={setWorkspaceMode}
@@ -4929,7 +4831,10 @@ export default function App() {
                 });
                 setHasUnsavedChanges(true);
               }}
-              onRemoveActor={(id) => setActors(prev => prev.filter(a => a.id !== id))}
+              onRemoveActor={(id) => {
+                setActors(prev => prev.filter(a => a.id !== id));
+                setHasUnsavedChanges(true);
+              }}
               onDeleteSymbolFromLibrary={handleDeleteSymbolFromLibrary}
               onEnterSymbolEditMode={enterSymbolEditMode}
               onSelectActor={handleSelectActor}
@@ -4942,6 +4847,8 @@ export default function App() {
               deviceType={deviceType}
               cameraMode={cameraMode}
               onToggleCameraMode={() => setCameraMode(!cameraMode)}
+              isRulerMode={rulerMode}
+              onToggleRulerMode={() => setRulerMode(prev => !prev)}
               onApplyMotionPath={handleApplyMotionPath}
               canvasRef={canvasRef}
             />
@@ -5121,6 +5028,8 @@ export default function App() {
             onChangeFillTolerance={setFillTolerance}
             smoothing={smoothing}
             onChangeSmoothing={setSmoothing}
+            isRulerMode={rulerMode}
+            onToggleRulerMode={() => setRulerMode(prev => !prev)}
         />
         <div id="tour-canvas" className="flex-1 relative min-h-0 overflow-visible bg-[#2a2a2a]">
             {/* Auto-save notification HUD */}
@@ -5182,6 +5091,8 @@ export default function App() {
                 cameraMode={cameraMode}
                 onToggleCameraMode={() => setCameraMode(!cameraMode)}
                 symmetryMode={symmetryMode}
+                isRulerMode={rulerMode}
+                onToggleRulerMode={() => setRulerMode(prev => !prev)}
                 onApplyMotionPath={handleApplyMotionPath}
                 actors={actors.filter(a => a.targetFrame === undefined || a.targetFrame === currentFrameIndex)}
                 onSelectActor={handleSelectActor}
@@ -5296,14 +5207,110 @@ export default function App() {
 
       {showExitConfirm && view === 'editor' && (
         <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-            <div className="bg-[#1e1e1e] rounded-3xl p-8 max-w-sm w-full border border-gray-700 shadow-2xl text-center">
-                <div className="w-16 h-16 bg-[var(--accent-color)]/20 rounded-full flex items-center justify-center text-[var(--accent-color)] mx-auto mb-6"> <Icons.Save size={32} /> </div>
-                <h2 className="text-2xl font-bold mb-2">{t('menu.unsavedTitle')}</h2>
-                <div className="grid grid-cols-1 gap-3">
-                    <button onClick={() => confirmExit(true)} className="w-full py-4 bg-[var(--accent-color)] text-white font-bold rounded-2xl hover:opacity-90 transition-colors">{t('menu.saveAndExit')}</button>
-                    <button onClick={() => confirmExit(false)} className="w-full py-4 bg-gray-700 text-white font-bold rounded-2xl hover:bg-gray-600 transition-colors">{t('menu.discardChanges')}</button>
-                    <button onClick={() => setShowExitConfirm(false)} className="w-full py-4 bg-transparent text-gray-400 font-bold rounded-2xl hover:text-white transition-colors">{t('common.cancel')}</button>
-                </div>
+            <div className="bg-[#1e1e1e] rounded-3xl p-8 max-w-md w-full border border-gray-700 shadow-2xl text-center">
+                {savedBeforeCloseBanner ? (
+                  <>
+                    <div className="w-16 h-16 bg-emerald-500/20 rounded-full flex items-center justify-center text-emerald-400 mx-auto mb-5 border border-emerald-500/40">
+                      <Icons.Check size={32} />
+                    </div>
+                    <h2 className="text-2xl font-bold text-white mb-2">Project Saved!</h2>
+                    <p className="text-sm text-gray-300 mb-6">
+                      <span className="font-semibold text-white">"{projectName}"</span> is saved. You can safely close the ClipAnim tab now or keep working.
+                    </p>
+                    <div className="grid grid-cols-1 gap-3">
+                      <button
+                        onClick={() => {
+                          setShowExitConfirm(false);
+                          setSavedBeforeCloseBanner(false);
+                          setView('menu');
+                        }}
+                        className="w-full py-3.5 bg-[var(--accent-color)] text-white font-bold rounded-2xl hover:opacity-90 transition-colors"
+                      >
+                        Go to Menu
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowExitConfirm(false);
+                          setSavedBeforeCloseBanner(false);
+                        }}
+                        className="w-full py-3.5 bg-gray-700 text-white font-bold rounded-2xl hover:bg-gray-600 transition-colors"
+                      >
+                        Keep Editing
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="w-16 h-16 bg-[var(--accent-color)]/20 rounded-full flex items-center justify-center text-[var(--accent-color)] mx-auto mb-5">
+                      <Icons.Save size={32} />
+                    </div>
+                    <h2 className="text-2xl font-bold text-white mb-2">
+                      {exitConfirmMode === 'page-close' ? 'Save Before Leaving ClipAnim?' : t('menu.unsavedTitle')}
+                    </h2>
+                    <p className="text-sm text-gray-400 mb-6">
+                      {editingSymbolId
+                        ? 'You have unsaved edits inside this symbol. Return to the main scene first to save your project.'
+                        : exitConfirmMode === 'page-close'
+                        ? `Your project "${projectName}" has unsaved changes. Would you like to save it before closing or leaving ClipAnim?`
+                        : `Your project "${projectName}" has unsaved changes. Would you like to save before leaving to the menu?`}
+                    </p>
+                    <div className="grid grid-cols-1 gap-3">
+                        {editingSymbolId ? (
+                          <button
+                            disabled={isSavingBeforeExit}
+                            onClick={() => confirmExit('save-only')}
+                            className="w-full py-3.5 bg-[#007AFF] text-white font-bold rounded-2xl hover:bg-blue-600 transition-colors disabled:opacity-60"
+                          >
+                            Return to Main Scene
+                          </button>
+                        ) : exitConfirmMode === 'page-close' ? (
+                          <>
+                            <button
+                              disabled={isSavingBeforeExit}
+                              onClick={() => confirmExit('save-only')}
+                              className="w-full py-3.5 bg-[var(--accent-color)] text-white font-bold rounded-2xl hover:opacity-90 transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                            >
+                              {isSavingBeforeExit ? <Icons.Loader2 size={18} className="animate-spin" /> : <Icons.Save size={18} />}
+                              <span>{isSavingBeforeExit ? 'Saving...' : 'Save Project (Ready to Leave)'}</span>
+                            </button>
+                            <button
+                              disabled={isSavingBeforeExit}
+                              onClick={() => confirmExit('save-and-menu')}
+                              className="w-full py-3.5 bg-gray-800 border border-gray-700 text-white font-bold rounded-2xl hover:bg-gray-700 transition-colors disabled:opacity-60"
+                            >
+                              {t('menu.saveAndExit')}
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            disabled={isSavingBeforeExit}
+                            onClick={() => confirmExit('save-and-menu')}
+                            className="w-full py-3.5 bg-[var(--accent-color)] text-white font-bold rounded-2xl hover:opacity-90 transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                          >
+                            {isSavingBeforeExit ? <Icons.Loader2 size={18} className="animate-spin" /> : <Icons.Save size={18} />}
+                            <span>{isSavingBeforeExit ? 'Saving...' : t('menu.saveAndExit')}</span>
+                          </button>
+                        )}
+                        <button
+                          disabled={isSavingBeforeExit}
+                          onClick={() => confirmExit('discard')}
+                          className="w-full py-3.5 bg-gray-700 text-white font-bold rounded-2xl hover:bg-gray-600 transition-colors disabled:opacity-60"
+                        >
+                          {exitConfirmMode === 'page-close' ? 'Leave Without Saving (Discard)' : t('menu.discardChanges')}
+                        </button>
+                        <button
+                          disabled={isSavingBeforeExit}
+                          onClick={() => {
+                            setShowExitConfirm(false);
+                            setSavedBeforeCloseBanner(false);
+                          }}
+                          className="w-full py-3 bg-transparent text-gray-400 font-bold rounded-2xl hover:text-white transition-colors disabled:opacity-60"
+                        >
+                          {t('common.cancel')}
+                        </button>
+                    </div>
+                  </>
+                )}
             </div>
         </div>
       )}
