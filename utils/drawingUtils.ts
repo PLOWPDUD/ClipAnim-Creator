@@ -1,5 +1,51 @@
 
-import { Frame, Layer, LayerFolder, SelectionState, BackgroundSettings } from "../types";
+import type { CSSProperties } from "react";
+import { Frame, Layer, LayerBlendMode, CssBlendMode, LayerFolder, SelectionState, BackgroundSettings } from "../types";
+
+export interface BlendModeOption {
+  value: CssBlendMode;
+  label: string;
+  category: 'Normal' | 'Darken' | 'Lighten' | 'Contrast' | 'Inversion' | 'Component' | 'Additive';
+}
+
+export const CSS_BLEND_MODES: BlendModeOption[] = [
+  { value: 'normal', label: 'Normal', category: 'Normal' },
+  { value: 'multiply', label: 'Multiply', category: 'Darken' },
+  { value: 'darken', label: 'Darken', category: 'Darken' },
+  { value: 'color-burn', label: 'Color Burn', category: 'Darken' },
+  { value: 'screen', label: 'Screen', category: 'Lighten' },
+  { value: 'lighten', label: 'Lighten', category: 'Lighten' },
+  { value: 'color-dodge', label: 'Color Dodge', category: 'Lighten' },
+  { value: 'overlay', label: 'Overlay', category: 'Contrast' },
+  { value: 'soft-light', label: 'Soft Light', category: 'Contrast' },
+  { value: 'hard-light', label: 'Hard Light', category: 'Contrast' },
+  { value: 'difference', label: 'Difference', category: 'Inversion' },
+  { value: 'exclusion', label: 'Exclusion', category: 'Inversion' },
+  { value: 'hue', label: 'Hue', category: 'Component' },
+  { value: 'saturation', label: 'Saturation', category: 'Component' },
+  { value: 'color', label: 'Color', category: 'Component' },
+  { value: 'luminosity', label: 'Luminosity', category: 'Component' },
+  { value: 'plus-lighter', label: 'Plus Lighter (Add)', category: 'Additive' },
+];
+
+const CSS_BLEND_SET = new Set<string>(CSS_BLEND_MODES.map((m) => m.value));
+
+export const toCssBlendMode = (mode?: LayerBlendMode | string | null): CssBlendMode => {
+  if (!mode || mode === 'source-over' || mode === 'normal') return 'normal';
+  if (mode === 'lighter') return 'plus-lighter';
+  if (CSS_BLEND_SET.has(mode)) return mode as CssBlendMode;
+  return 'normal';
+};
+
+export const toReactMixBlendMode = (mode?: LayerBlendMode | string | null): CSSProperties['mixBlendMode'] => {
+  return toCssBlendMode(mode) as CSSProperties['mixBlendMode'];
+};
+
+export const toCanvasCompositeOperation = (mode?: LayerBlendMode | string | null): GlobalCompositeOperation => {
+  if (!mode || mode === 'normal' || mode === 'source-over') return 'source-over';
+  if (mode === 'plus-lighter') return 'lighter';
+  return mode as GlobalCompositeOperation;
+};
 
 export const hexToRgba = (hex: string) => {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -111,7 +157,7 @@ export const compositeLayers = async (
         img.onload = () => {
           ctx.save();
           ctx.globalAlpha = layer.opacity;
-          ctx.globalCompositeOperation = layer.blendMode;
+          ctx.globalCompositeOperation = toCanvasCompositeOperation(layer.blendMode);
           ctx.drawImage(img, 0, 0, width, height); // Layers are drawn scaled to target canvas size
           ctx.restore();
           resolve();

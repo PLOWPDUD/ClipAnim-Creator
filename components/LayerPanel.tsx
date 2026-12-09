@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Layer, LayerFolder } from '../types';
+import { Layer, LayerBlendMode, LayerFolder } from '../types';
 import { Icons } from '../Icons';
+import { CSS_BLEND_MODES, toCssBlendMode } from '../utils/drawingUtils';
 import {
   DndContext,
   closestCenter,
@@ -31,7 +32,7 @@ interface SortableLayerItemProps {
   onToggleVisibility: (id: string) => void;
   onRemoveLayer: (id: string) => void;
   onDuplicateLayer: (id: string) => void;
-  onUpdateLayerSettings: (id: string, opacity: number, blendMode: GlobalCompositeOperation) => void;
+  onUpdateLayerSettings: (id: string, opacity: number, blendMode: LayerBlendMode) => void;
   onRenameLayer: (id: string, newName: string) => void;
   onMoveLayerToFolder: (layerId: string, folderId: string | null) => void;
   layersCount: number;
@@ -86,9 +87,9 @@ const SortableLayerItem: React.FC<SortableLayerItemProps> = ({
     position: 'relative' as const,
   };
 
-  const blendModes: GlobalCompositeOperation[] = [
-    'source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'
-  ];
+  const cssBlendMode = toCssBlendMode(layer.blendMode);
+  const currentBlendOption = CSS_BLEND_MODES.find(m => m.value === cssBlendMode) || CSS_BLEND_MODES[0];
+  const blendCategories = ['Normal', 'Darken', 'Lighten', 'Contrast', 'Inversion', 'Component', 'Additive'] as const;
 
   const isLockedByFolder = parentFolder?.isLocked ?? false;
   const isHiddenByFolder = parentFolder ? !parentFolder.isVisible : false;
@@ -147,13 +148,23 @@ const SortableLayerItem: React.FC<SortableLayerItemProps> = ({
               className="flex-1 bg-black/70 text-white text-xs px-1.5 py-0.5 outline-none border border-[#FF3B30] rounded"
             />
           ) : (
-            <span 
-              onDoubleClick={(e) => { e.stopPropagation(); setIsEditingName(true); }}
-              className={`truncate font-medium text-xs ${isActive ? 'text-[#FF3B30] font-bold' : isEffectivelyVisible ? 'text-gray-200' : 'text-gray-500'}`}
-              title={`${layer.name}${parentFolder ? ` (${parentFolder.name})` : ''} (Double-click to rename)`}
-            >
-              {layer.name}
-            </span>
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <span 
+                onDoubleClick={(e) => { e.stopPropagation(); setIsEditingName(true); }}
+                className={`truncate font-medium text-xs ${isActive ? 'text-[#FF3B30] font-bold' : isEffectivelyVisible ? 'text-gray-200' : 'text-gray-500'}`}
+                title={`${layer.name}${parentFolder ? ` (${parentFolder.name})` : ''} (Double-click to rename)`}
+              >
+                {layer.name}
+              </span>
+              {cssBlendMode !== 'normal' && (
+                <span
+                  className="px-1.5 py-0.2 rounded bg-blue-500/15 border border-blue-500/30 text-[9px] font-bold text-blue-300 shrink-0"
+                  title={`CSS Blend Mode: ${currentBlendOption.label}`}
+                >
+                  {currentBlendOption.label}
+                </span>
+              )}
+            </div>
           )}
         </div>
 
@@ -276,19 +287,28 @@ const SortableLayerItem: React.FC<SortableLayerItemProps> = ({
             />
           </div>
 
-          {/* Blend Mode */}
+          {/* CSS Blend Mode Dropdown */}
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] text-gray-400 uppercase tracking-wide">{t('layers.blendMode')}</span>
             <select
-              value={layer.blendMode}
-              onChange={(e) => onUpdateLayerSettings(layer.id, layer.opacity, e.target.value as GlobalCompositeOperation)}
-              className="bg-black/60 text-xs text-gray-200 border border-gray-700 rounded px-2 py-1 outline-none focus:border-[#FF3B30]"
+              value={cssBlendMode}
+              onChange={(e) => onUpdateLayerSettings(layer.id, layer.opacity, e.target.value as LayerBlendMode)}
+              aria-label="Layer CSS Blend Mode"
+              className="bg-black/70 text-xs text-gray-100 border border-gray-700 hover:border-gray-500 rounded-md px-2 py-1 outline-none focus:border-[#FF3B30] cursor-pointer max-w-[165px]"
             >
-              {blendModes.map(mode => (
-                <option key={mode} value={mode}>
-                  {mode.replace('-', ' ').replace(/\b\w/g, c => c.toUpperCase())}
-                </option>
-              ))}
+              {blendCategories.map(category => {
+                const options = CSS_BLEND_MODES.filter(m => m.category === category);
+                if (options.length === 0) return null;
+                return (
+                  <optgroup key={category} label={category} className="bg-[#1e1e1e] text-gray-300">
+                    {options.map(mode => (
+                      <option key={mode.value} value={mode.value} className="bg-[#1e1e1e] text-white">
+                        {mode.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </div>
         </div>
@@ -315,7 +335,7 @@ interface LayerPanelProps {
   onRenameLayerFolder: (folderId: string, name: string) => void;
   onSetLayerFolderColor: (folderId: string, color?: string) => void;
   onMoveLayerToFolder: (layerId: string, folderId: string | null) => void;
-  onUpdateLayerSettings: (id: string, opacity: number, blendMode: GlobalCompositeOperation) => void;
+  onUpdateLayerSettings: (id: string, opacity: number, blendMode: LayerBlendMode) => void;
   onRenameLayer: (id: string, newName: string) => void;
   onReorderLayers: (newLayers: Layer[]) => void;
   onReorderLayerFolders?: (newFolders: LayerFolder[]) => void;

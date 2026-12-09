@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   WorkspaceMode, ToolType, ShapeType, BrushType, SymmetryMode, 
-  Frame, Layer, LayerFolder, AudioTrack, BackgroundSettings, 
+  Frame, Layer, LayerBlendMode, LayerFolder, AudioTrack, BackgroundSettings, 
   Actor, SavedSymbol, BackpackItem, SelectionState, OnionSkinSettings, Point 
 } from '../../types';
 import { AnimateHeader } from './AnimateHeader';
@@ -75,7 +75,7 @@ interface AdobeAnimateWorkspaceProps {
   onToggleLayerLock: (id: string) => void;
   onRenameLayer: (id: string, name: string) => void;
   onUpdateLayer: (layerId: string, dataUrl: string) => void;
-  onUpdateLayerSettings: (id: string, opacity: number, blendMode: GlobalCompositeOperation) => void;
+  onUpdateLayerSettings: (id: string, opacity: number, blendMode: LayerBlendMode) => void;
 
   // Audio
   audioTracks: AudioTrack[];

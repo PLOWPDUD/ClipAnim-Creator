@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { motion } from 'motion/react';
 import { Icons } from '../Icons';
 import { ToolType, Frame, Layer, LayerFolder, SelectionState, ShapeType, BrushType, OnionSkinSettings, BackgroundSettings, Point, SymmetryMode, Actor } from '../types';
-import { floodFill, magicWandSelect, lassoSelect, mergeWandSelections, deselectWandGap, pasteImageIntoWandSelection } from '../utils/drawingUtils';
+import { floodFill, magicWandSelect, lassoSelect, mergeWandSelections, deselectWandGap, pasteImageIntoWandSelection, toReactMixBlendMode } from '../utils/drawingUtils';
 
 export interface CanvasAreaHandle {
   resetView: () => void;
@@ -64,12 +64,6 @@ interface CanvasAreaProps {
   onToggleRulerMode?: () => void;
 }
 
-const getMixBlendMode = (mode: GlobalCompositeOperation): any => {
-    if (mode === 'source-over') return 'normal';
-    const supported = ['multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'];
-    if (supported.includes(mode)) return mode;
-    return 'normal';
-};
 
 const getResizeCursor = (handle: string, rotation: number, scaleX: number, scaleY: number) => {
     let baseAngle = 0;
@@ -2537,6 +2531,7 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                 width: canvasWidth, 
                 height: canvasHeight,
                 imageRendering: 'auto',
+                isolation: 'isolate',
                 background: (currentFrame.background || background).type === 'gradient3' ? ((currentFrame.background || background).gradientColors ? `linear-gradient(to bottom right, ${(currentFrame.background || background).gradientColors!.join(', ')})` : '#ffffff') : ((currentFrame.background || background).color === 'transparent' ? 'transparent' : (currentFrame.background || background).color)
             }}
         >
@@ -2619,7 +2614,7 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                                     zIndex: index + 10,
                                     cursor: isGesture.current ? 'grabbing' : (tool === 'select' || tool === 'text' ? 'text' : tool === 'wand' ? 'crosshair' : 'crosshair'),
                                     opacity: layer.opacity,
-                                    mixBlendMode: getMixBlendMode(layer.blendMode)
+                                    mixBlendMode: toReactMixBlendMode(layer.blendMode)
                                 }}
                             />
                         );
@@ -2636,7 +2631,7 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                             style={{
                                 zIndex: index + 10,
                                 opacity: layer.opacity,
-                                mixBlendMode: getMixBlendMode(layer.blendMode)
+                                mixBlendMode: toReactMixBlendMode(layer.blendMode)
                             }}
                         />
                     );
@@ -2693,7 +2688,10 @@ export const CanvasArea = forwardRef<CanvasAreaHandle, CanvasAreaProps>(({
                         width={selection.width} 
                         height={selection.height} 
                         className="w-full h-full select-none pointer-events-none transition-opacity duration-75" 
-                        style={{ opacity: selection.opacity !== undefined ? selection.opacity : 1 }}
+                        style={{
+                          opacity: selection.opacity !== undefined ? selection.opacity : 1,
+                          mixBlendMode: toReactMixBlendMode(layers.find(l => l.id === activeLayerId)?.blendMode)
+                        }}
                     />
                     <canvas 
                         ref={selectionMaskCanvasRef} 

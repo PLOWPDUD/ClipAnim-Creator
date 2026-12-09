@@ -800,3 +800,876 @@ export const SpritesheetAtlasSimulator: React.FC = () => {
   );
 };
 
+// ==========================================
+// 8. All-Genre Playable Game Blueprints Simulator
+// ==========================================
+export type GameGenreDemoId =
+  | 'platformer'
+  | 'topdown'
+  | 'shooter'
+  | 'runner'
+  | 'clicker'
+  | 'pong'
+  | 'quiz';
+
+interface GameBlueprintsSimulatorProps {
+  initialGenre?: GameGenreDemoId;
+}
+
+const GENRE_META: Record<
+  GameGenreDemoId,
+  {
+    label: string;
+    emoji: string;
+    hint: string;
+    code: string;
+  }
+> = {
+  platformer: {
+    label: 'Platformer',
+    emoji: '🏃',
+    hint: 'Move Left/Right & Jump onto the floating ledge to grab the coin!',
+    code: `// Actor: player
+this.vy = 0; this.grounded = false;
+this.onUpdate = function(dt) {
+  if (isKeyDown('ArrowRight') || isKeyDown('d')) this.x += 220 * dt;
+  if (isKeyDown('ArrowLeft')  || isKeyDown('a')) this.x -= 220 * dt;
+  if ((isKeyDown(' ') || isKeyDown('ArrowUp')) && this.grounded) {
+    this.vy = -440; this.grounded = false; playSound(0);
+  }
+  this.vy += 1100 * dt;
+  this.y += this.vy * dt;
+  if (this.hitTest(plat1) && this.vy >= 0) {
+    this.y = plat1.y - this.height; this.vy = 0; this.grounded = true;
+  }
+};`
+  },
+  topdown: {
+    label: 'Top-Down RPG',
+    emoji: '🗡️',
+    hint: 'Walk around walls, grab the golden Key, then touch the Locked Door!',
+    code: `// Actor: hero (sliding wall collision + key flag)
+this.onUpdate = function(dt) {
+  var oldX = this.x, oldY = this.y;
+  if (isKeyDown('ArrowRight')) this.x += 180 * dt;
+  if (isKeyDown('ArrowLeft'))  this.x -= 180 * dt;
+  if (this.hitTest(wall1)) this.x = oldX;
+  if (isKeyDown('ArrowDown'))  this.y += 180 * dt;
+  if (isKeyDown('ArrowUp'))    this.y -= 180 * dt;
+  if (this.hitTest(wall1)) this.y = oldY;
+  if (this.hitTest(keyItem)) { _root.hasKey = true; keyItem.destroy(); }
+  if (this.hitTest(door) && _root.hasKey) gotoAndStop(2);
+};`
+  },
+  shooter: {
+    label: 'Space Shooter',
+    emoji: '🚀',
+    hint: 'Steer Left/Right and click or press FIRE to blast alien waves!',
+    code: `// Actor: ship (Actor Pool shooting + hitTest)
+var cool = 0;
+this.onUpdate = function(dt) {
+  cool = Math.max(0, cool - dt);
+  if (isKeyDown('ArrowLeft'))  this.x -= 250 * dt;
+  if (isKeyDown('ArrowRight')) this.x += 250 * dt;
+  if ((isKeyDown(' ') || isMouseDown) && cool <= 0) {
+    var b = !bullet1.visible ? bullet1 : bullet2;
+    b.visible = true; b.x = this.x + 14; b.y = this.y - 12;
+    cool = 0.22; playSound(0);
+  }
+};`
+  },
+  runner: {
+    label: 'Flappy / Runner',
+    emoji: '🐤',
+    hint: 'Click the stage or hit Flap to fly through the scrolling green pipes!',
+    code: `// Actor: bird + scrolling pipe pair
+this.vy = 0;
+this.onUpdate = function(dt) {
+  this.vy += 900 * dt; this.y += this.vy * dt;
+  this.rotation = clamp(this.vy * 0.08, -30, 70);
+  if (this.hitTest(pipeTop) || this.hitTest(pipeBot)) {
+    saveGame('best_flappy', Math.max(loadGame('best_flappy', 0), score));
+    gotoAndStop(2);
+  }
+};`
+  },
+  clicker: {
+    label: 'Clicker / Target',
+    emoji: '🎯',
+    hint: 'Click the moving gem for combos, or buy +1/s Auto-Miners with coins!',
+    code: `// Actor: cookieGem (squash feedback + passive income)
+var timer = 0;
+this.onClick = function() {
+  addScore(_root.clickPower || 1);
+  this.scaleX = 0.8; this.scaleY = 0.8;
+  spawnParticle({ x: this.x + 20, y: this.y + 20, color: '#fbbf24' });
+};
+this.onUpdate = function(dt) {
+  this.scaleX = lerp(this.scaleX, 1, 12 * dt);
+  this.scaleY = lerp(this.scaleY, 1, 12 * dt);
+  timer += dt; if (timer >= 1) { timer = 0; addScore(_root.autoRate || 0); }
+};`
+  },
+  pong: {
+    label: 'Pong / Breakout',
+    emoji: '🏓',
+    hint: 'Slide paddle Left/Right (or hover) to bounce the ball into bricks!',
+    code: `// Actor: ball (reflection + brick destruction)
+this.vx = 4; this.vy = -4;
+this.onUpdate = function() {
+  if (this.x <= 0 || this.x + this.width >= 800) this.vx *= -1;
+  if (this.y <= 0) this.vy *= -1;
+  if (this.hitTest(paddle) && this.vy > 0) {
+    this.vy = -Math.abs(this.vy);
+    this.vx = ((this.x - paddle.x) - 35) * 0.14;
+  }
+  if (this.hitTest(brick1)) { brick1.destroy(); this.vy *= -1; addScore(20); }
+};`
+  },
+  quiz: {
+    label: 'Quiz / Story',
+    emoji: '📜',
+    hint: 'Click choices to branch frames with gotoAndStop() & track score!',
+    code: `// Frame 1 Script: stop();
+// Choice Actor Script:
+this.onClick = function() {
+  playSound(0);
+  if (this.name === 'btnCorrect') {
+    addScore(100);
+    gotoAndStop(2); // Victory Screen
+  } else {
+    gotoAndStop(3); // Try Again Screen
+  }
+};`
+  }
+};
+
+export const GameBlueprintsSimulator: React.FC<GameBlueprintsSimulatorProps> = ({
+  initialGenre = 'platformer',
+}) => {
+  const [genre, setGenre] = useState<GameGenreDemoId>(initialGenre);
+  const [score, setScore] = useState<number>(0);
+  const [statusMsg, setStatusMsg] = useState<string>(GENRE_META[initialGenre].hint);
+  const [showCode, setShowCode] = useState<boolean>(false);
+  const [autoRate, setAutoRate] = useState<number>(0);
+  const [quizStep, setQuizStep] = useState<number>(0);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const inputRef = useRef<{ left: boolean; right: boolean; up: boolean; down: boolean; action: boolean }>({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    action: false,
+  });
+
+  // Mutable simulation state inside ref for smooth 60fps canvas rendering
+  const simRef = useRef<any>({});
+
+  useEffect(() => {
+    setGenre(initialGenre);
+  }, [initialGenre]);
+
+  const initSimState = (g: GameGenreDemoId) => {
+    setScore(0);
+    setAutoRate(0);
+    setQuizStep(0);
+    setStatusMsg(GENRE_META[g].hint);
+
+    if (g === 'platformer') {
+      simRef.current = {
+        px: 36,
+        py: 120,
+        vx: 0,
+        vy: 0,
+        grounded: false,
+        coinCollected: false,
+        tick: 0,
+      };
+    } else if (g === 'topdown') {
+      simRef.current = {
+        px: 28,
+        py: 76,
+        hasKey: false,
+        won: false,
+      };
+    } else if (g === 'shooter') {
+      simRef.current = {
+        sx: 152,
+        cool: 0,
+        bullets: [] as { x: number; y: number }[],
+        enemies: [
+          { x: 40, y: 18, dx: 55 },
+          { x: 150, y: 38, dx: -65 },
+          { x: 250, y: 20, dx: 60 },
+        ],
+        sparks: [] as { x: number; y: number; vx: number; vy: number; life: number }[],
+      };
+    } else if (g === 'runner') {
+      simRef.current = {
+        by: 80,
+        vy: 0,
+        pipeX: 300,
+        gapY: 75,
+        passed: false,
+        dead: false,
+      };
+    } else if (g === 'clicker') {
+      simRef.current = {
+        tx: 145,
+        ty: 68,
+        scale: 1,
+        timer: 0,
+        auto: 0,
+        sparks: [] as { x: number; y: number; vx: number; vy: number; life: number }[],
+      };
+    } else if (g === 'pong') {
+      simRef.current = {
+        padX: 130,
+        bx: 165,
+        by: 120,
+        vx: 145,
+        vy: -155,
+        bricks: [
+          { x: 25, y: 22, alive: true, c: '#f43f5e' },
+          { x: 88, y: 22, alive: true, c: '#f59e0b' },
+          { x: 151, y: 22, alive: true, c: '#10b981' },
+          { x: 214, y: 22, alive: true, c: '#3b82f6' },
+          { x: 277, y: 22, alive: true, c: '#a855f7' },
+        ],
+      };
+    } else {
+      simRef.current = {};
+    }
+  };
+
+  useEffect(() => {
+    initSimState(genre);
+  }, [genre]);
+
+  useEffect(() => {
+    if (genre === 'quiz') return;
+    let rafId: number;
+    let last = performance.now();
+
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (canvas && ctx) {
+        const W = canvas.width;
+        const H = canvas.height;
+        const s = simRef.current;
+        const inp = inputRef.current;
+
+        ctx.fillStyle = '#07090f';
+        ctx.fillRect(0, 0, W, H);
+
+        // Subtle grid
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < W; gx += 28) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, H);
+          ctx.stroke();
+        }
+        for (let gy = 0; gy < H; gy += 28) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(W, gy);
+          ctx.stroke();
+        }
+
+        if (genre === 'platformer') {
+          s.tick += dt;
+          const speed = 175;
+          if (inp.left) s.px -= speed * dt;
+          if (inp.right) s.px += speed * dt;
+          s.px = Math.max(8, Math.min(W - 30, s.px));
+
+          if ((inp.up || inp.action) && s.grounded) {
+            s.vy = -340;
+            s.grounded = false;
+          }
+
+          s.vy += 880 * dt;
+          s.py += s.vy * dt;
+          s.grounded = false;
+
+          // Ground
+          if (s.py + 24 >= H - 18) {
+            s.py = H - 18 - 24;
+            s.vy = 0;
+            s.grounded = true;
+          }
+          // Floating platform (x: 135..245, y: 102)
+          if (s.px + 22 > 135 && s.px < 245 && s.py + 24 >= 102 && s.py + 24 <= 118 && s.vy >= 0) {
+            s.py = 102 - 24;
+            s.vy = 0;
+            s.grounded = true;
+          }
+
+          // Draw ground & platform
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(0, H - 18, W, 18);
+          ctx.fillStyle = '#10b981';
+          ctx.fillRect(0, H - 18, W, 3);
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(135, 102, 110, 10);
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(135, 102, 110, 3);
+
+          // Spike hazard at bottom x=275..297
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.moveTo(275, H - 18);
+          ctx.lineTo(286, H - 36);
+          ctx.lineTo(297, H - 18);
+          ctx.fill();
+          if (s.px + 20 > 277 && s.px < 295 && s.py + 24 > H - 34) {
+            s.px = 28;
+            s.py = 90;
+            s.vy = 0;
+            setStatusMsg('Ouch! hitTest(spike) respawned player at start.');
+          }
+
+          // Coin on platform
+          if (!s.coinCollected) {
+            const cy = 76 + Math.sin(s.tick * 5) * 4;
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(190, cy, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fef08a';
+            ctx.stroke();
+            if (Math.hypot(s.px + 11 - 190, s.py + 12 - cy) < 20) {
+              s.coinCollected = true;
+              setScore(prev => prev + 50);
+              setStatusMsg('Coin collected! addScore(50) + coin.destroy()');
+            }
+          }
+
+          // Player
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(s.px, s.py, 22, 24);
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(s.px + 5, s.py + 6, 4, 4);
+          ctx.fillRect(s.px + 13, s.py + 6, 4, 4);
+        } else if (genre === 'topdown') {
+          const oldX = s.px;
+          const oldY = s.py;
+          const spd = 145;
+          if (inp.left) s.px -= spd * dt;
+          if (inp.right) s.px += spd * dt;
+          s.px = Math.max(8, Math.min(W - 28, s.px));
+          // Wall collision X
+          if (s.px + 20 > 120 && s.px < 142 && s.py + 20 > 35 && s.py < 135) s.px = oldX;
+
+          if (inp.up) s.py -= spd * dt;
+          if (inp.down) s.py += spd * dt;
+          s.py = Math.max(8, Math.min(H - 28, s.py));
+          // Wall collision Y
+          if (s.px + 20 > 120 && s.px < 142 && s.py + 20 > 35 && s.py < 135) s.py = oldY;
+
+          // Wall
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(120, 35, 22, 100);
+          ctx.strokeStyle = '#94a3b8';
+          ctx.strokeRect(120, 35, 22, 100);
+
+          // Key item
+          if (!s.hasKey) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(195, 118, 16, 16);
+            ctx.fillStyle = '#000';
+            ctx.font = 'bold 10px sans-serif';
+            ctx.fillText('🔑', 195, 130);
+            if (s.px + 20 > 195 && s.px < 211 && s.py + 20 > 118 && s.py < 134) {
+              s.hasKey = true;
+              setScore(prev => prev + 25);
+              setStatusMsg('_root.hasKey = true! Now touch the green Door.');
+            }
+          }
+
+          // Door
+          ctx.fillStyle = s.hasKey ? '#10b981' : '#7f1d1d';
+          ctx.fillRect(290, 62, 26, 44);
+          ctx.fillStyle = '#fff';
+          ctx.font = 'bold 9px monospace';
+          ctx.fillText(s.hasKey ? 'OPEN' : 'LOCK', 291, 88);
+          if (s.hasKey && !s.won && s.px + 20 > 290) {
+            s.won = true;
+            setScore(prev => prev + 100);
+            setStatusMsg('Door unlocked -> gotoAndStop("Level2")!');
+          }
+
+          // Hero
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(s.px, s.py, 20, 20);
+          ctx.strokeStyle = '#fff';
+          ctx.strokeRect(s.px, s.py, 20, 20);
+        } else if (genre === 'shooter') {
+          s.cool = Math.max(0, s.cool - dt);
+          if (inp.left) s.sx -= 200 * dt;
+          if (inp.right) s.sx += 200 * dt;
+          s.sx = Math.max(16, Math.min(W - 44, s.sx));
+
+          if ((inp.action || inp.up) && s.cool <= 0) {
+            s.bullets.push({ x: s.sx + 13, y: H - 36 });
+            s.cool = 0.22;
+          }
+
+          // Update bullets
+          for (let i = s.bullets.length - 1; i >= 0; i--) {
+            s.bullets[i].y -= 280 * dt;
+            ctx.fillStyle = '#22d3ee';
+            ctx.fillRect(s.bullets[i].x, s.bullets[i].y, 4, 12);
+            if (s.bullets[i].y < -15) s.bullets.splice(i, 1);
+          }
+
+          // Update enemies
+          s.enemies.forEach((en: any) => {
+            en.x += en.dx * dt;
+            if (en.x < 12 || en.x > W - 36) en.dx *= -1;
+            ctx.fillStyle = '#f43f5e';
+            ctx.fillRect(en.x, en.y, 24, 18);
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(en.x + 4, en.y + 5, 4, 4);
+            ctx.fillRect(en.x + 16, en.y + 5, 4, 4);
+
+            for (let b = s.bullets.length - 1; b >= 0; b--) {
+              const bl = s.bullets[b];
+              if (bl.x + 4 > en.x && bl.x < en.x + 24 && bl.y < en.y + 18 && bl.y + 12 > en.y) {
+                s.bullets.splice(b, 1);
+                for (let p = 0; p < 6; p++) {
+                  s.sparks.push({
+                    x: en.x + 12,
+                    y: en.y + 9,
+                    vx: (Math.random() - 0.5) * 140,
+                    vy: (Math.random() - 0.5) * 140,
+                    life: 0.35,
+                  });
+                }
+                en.x = 20 + Math.random() * (W - 60);
+                setScore(prev => prev + 30);
+                setStatusMsg('Hit! spawnParticle() + bullet.destroy() (+30 pts)');
+              }
+            }
+          });
+
+          // Particles
+          for (let i = s.sparks.length - 1; i >= 0; i--) {
+            const p = s.sparks[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(p.x, p.y, 3, 3);
+            if (p.life <= 0) s.sparks.splice(i, 1);
+          }
+
+          // Ship
+          ctx.fillStyle = '#60a5fa';
+          ctx.beginPath();
+          ctx.moveTo(s.sx + 15, H - 36);
+          ctx.lineTo(s.sx + 30, H - 12);
+          ctx.lineTo(s.sx, H - 12);
+          ctx.closePath();
+          ctx.fill();
+        } else if (genre === 'runner') {
+          if (!s.dead) {
+            if (inp.action || inp.up) {
+              s.vy = -210;
+              inp.action = false;
+              inp.up = false;
+            }
+            s.vy += 650 * dt;
+            s.by += s.vy * dt;
+            s.pipeX -= 125 * dt;
+
+            if (s.pipeX < -32) {
+              s.pipeX = W + 10;
+              s.gapY = 48 + Math.random() * (H - 115);
+              s.passed = false;
+            }
+            if (!s.passed && s.pipeX + 28 < 68) {
+              s.passed = true;
+              setScore(prev => prev + 1);
+              setStatusMsg('Cleared pipe! addScore(1) + saveGame("best", score)');
+            }
+
+            // Collision with ground, ceiling, or pipes
+            const hitPipe = 84 > s.pipeX && 68 < s.pipeX + 28 && (s.by < s.gapY || s.by + 16 > s.gapY + 54);
+            if (hitPipe || s.by < 0 || s.by + 16 > H) {
+              s.dead = true;
+              setStatusMsg('Crashed! Hit Reset (or Flap) to try again.');
+            }
+          } else if (inp.action || inp.up) {
+            inp.action = false;
+            inp.up = false;
+            initSimState('runner');
+          }
+
+          // Pipes
+          ctx.fillStyle = '#22c55e';
+          ctx.fillRect(s.pipeX, 0, 28, s.gapY);
+          ctx.fillRect(s.pipeX, s.gapY + 54, 28, H - (s.gapY + 54));
+
+          // Bird
+          ctx.save();
+          ctx.translate(76, s.by + 8);
+          ctx.rotate(Math.max(-0.45, Math.min(0.85, s.vy * 0.0025)));
+          ctx.fillStyle = s.dead ? '#ef4444' : '#facc15';
+          ctx.fillRect(-10, -8, 20, 16);
+          ctx.fillStyle = '#f97316';
+          ctx.fillRect(6, -2, 7, 5);
+          ctx.restore();
+        } else if (genre === 'clicker') {
+          s.scale += (1 - s.scale) * 12 * dt;
+          s.timer += dt;
+          if (s.timer >= 1) {
+            s.timer = 0;
+            if (s.auto > 0) setScore(prev => prev + s.auto);
+          }
+
+          // Target Gem
+          ctx.save();
+          ctx.translate(s.tx + 22, s.ty + 22);
+          ctx.scale(s.scale, s.scale);
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.moveTo(0, -22);
+          ctx.lineTo(22, 0);
+          ctx.lineTo(0, 22);
+          ctx.lineTo(-22, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fef3c7';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+
+          for (let i = s.sparks.length - 1; i >= 0; i--) {
+            const p = s.sparks[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(p.x, p.y, 4, 4);
+            if (p.life <= 0) s.sparks.splice(i, 1);
+          }
+        } else if (genre === 'pong') {
+          if (inp.left) s.padX -= 220 * dt;
+          if (inp.right) s.padX += 220 * dt;
+          s.padX = Math.max(4, Math.min(W - 74, s.padX));
+
+          s.bx += s.vx * dt;
+          s.by += s.vy * dt;
+          if (s.bx <= 6 || s.bx >= W - 6) s.vx *= -1;
+          if (s.by <= 6) s.vy *= -1;
+          if (s.by > H + 12) {
+            s.bx = 165;
+            s.by = 115;
+            s.vy = -155;
+            setStatusMsg('Missed! Resetting ball velocity.');
+          }
+          // Paddle bounce
+          if (s.by + 6 >= H - 22 && s.by <= H - 10 && s.bx >= s.padX && s.bx <= s.padX + 70 && s.vy > 0) {
+            s.vy = -Math.abs(s.vy);
+            s.vx = (s.bx - (s.padX + 35)) * 4.5;
+          }
+
+          // Bricks
+          s.bricks.forEach((b: any) => {
+            if (!b.alive) return;
+            ctx.fillStyle = b.c;
+            ctx.fillRect(b.x, b.y, 52, 14);
+            if (s.bx + 6 > b.x && s.bx - 6 < b.x + 52 && s.by + 6 > b.y && s.by - 6 < b.y + 14) {
+              b.alive = false;
+              s.vy *= -1;
+              setScore(prev => prev + 25);
+              setStatusMsg('Brick broken! hitTest(brick) -> brick.destroy() (+25)');
+            }
+          });
+
+          // Paddle & Ball
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(s.padX, H - 18, 70, 9);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(s.bx, s.by, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [genre]);
+
+  const handleCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const scaleX = e.currentTarget.width / rect.width;
+    const scaleY = e.currentTarget.height / rect.height;
+    const cx = (e.clientX - rect.left) * scaleX;
+    const cy = (e.clientY - rect.top) * scaleY;
+
+    if (genre === 'runner') {
+      inputRef.current.action = true;
+    } else if (genre === 'shooter') {
+      simRef.current.bullets?.push({ x: simRef.current.sx + 13, y: e.currentTarget.height - 36 });
+    } else if (genre === 'clicker') {
+      const s = simRef.current;
+      if (Math.hypot(cx - (s.tx + 22), cy - (s.ty + 22)) < 34) {
+        s.scale = 0.72;
+        setScore(prev => prev + 10);
+        setStatusMsg('Clicked gem! +10 coins (squash & spawnParticle)');
+        for (let i = 0; i < 6; i++) {
+          s.sparks.push({
+            x: cx,
+            y: cy,
+            vx: (Math.random() - 0.5) * 140,
+            vy: (Math.random() - 0.5) * 140,
+            life: 0.35,
+          });
+        }
+      }
+    }
+  };
+
+  const handleCanvasMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (genre !== 'pong') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const cx = ((e.clientX - rect.left) / rect.width) * e.currentTarget.width;
+    simRef.current.padX = Math.max(4, Math.min(e.currentTarget.width - 74, cx - 35));
+  };
+
+  const setKey = (k: 'left' | 'right' | 'up' | 'down' | 'action', val: boolean) => {
+    inputRef.current[k] = val;
+  };
+
+  return (
+    <div className="space-y-3 bg-[#111115] p-4 rounded-2xl border border-gray-800 text-xs">
+      <div className="flex items-center justify-between border-b border-gray-800 pb-2">
+        <span className="font-bold text-emerald-400 flex items-center gap-1.5">
+          <Icons.Gamepad2 size={14} />
+          <span>Playable Game Genres Simulator</span>
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-mono text-emerald-300 font-bold bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-500/30">
+            Score: {score}
+          </span>
+          <button
+            onClick={() => setShowCode(prev => !prev)}
+            className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+              showCode
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : 'bg-gray-800 text-gray-300 border-gray-700 hover:text-white'
+            }`}
+          >
+            {showCode ? 'Hide Code' : 'View Script'}
+          </button>
+        </div>
+      </div>
+
+      {/* Genre Switcher Pills */}
+      <div className="flex items-center gap-1 overflow-x-auto pb-1 no-scrollbar">
+        {(Object.keys(GENRE_META) as GameGenreDemoId[]).map(g => (
+          <button
+            key={g}
+            onClick={() => setGenre(g)}
+            className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap transition-all flex items-center gap-1 ${
+              genre === g
+                ? 'bg-emerald-600 text-white shadow'
+                : 'bg-gray-900 text-gray-400 hover:text-white border border-gray-800'
+            }`}
+          >
+            <span>{GENRE_META[g].emoji}</span>
+            <span>{GENRE_META[g].label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Hint / Telemetry Strip */}
+      <div className="bg-black/70 px-3 py-1.5 rounded-lg border border-gray-800 text-[10px] text-emerald-300 font-mono truncate">
+        {statusMsg}
+      </div>
+
+      {/* Playable Viewport OR Quiz Interactive Stage */}
+      {genre === 'quiz' ? (
+        <div className="bg-gray-950 rounded-xl border border-gray-800 p-4 h-44 flex flex-col justify-between">
+          {quizStep === 0 && (
+            <>
+              <div className="space-y-1">
+                <span className="text-[9px] font-mono text-purple-400 uppercase">Frame 1 • stop();</span>
+                <h5 className="text-sm font-bold text-white">Which function locks playback on a Menu Frame?</h5>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    setScore(prev => prev + 100);
+                    setQuizStep(1);
+                    setStatusMsg('btnA.onClick -> addScore(100); gotoAndStop(2);');
+                  }}
+                  className="p-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-left font-bold text-emerald-200"
+                >
+                  A) stop()
+                </button>
+                <button
+                  onClick={() => {
+                    setQuizStep(2);
+                    setStatusMsg('btnB.onClick -> gotoAndStop(3); (Wrong Frame)');
+                  }}
+                  className="p-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 border border-gray-700 text-left font-bold text-gray-300"
+                >
+                  B) shakeCamera()
+                </button>
+              </div>
+            </>
+          )}
+          {quizStep === 1 && (
+            <div className="m-auto text-center space-y-2">
+              <div className="text-2xl">🏆</div>
+              <p className="font-bold text-emerald-300">Frame 2 (Victory!): stop() pauses the timeline cleanly!</p>
+              <button
+                onClick={() => initSimState('quiz')}
+                className="px-3 py-1 bg-gray-800 hover:bg-gray-700 rounded-lg text-[10px] font-bold text-white"
+              >
+                gotoAndStop(1) Restart
+              </button>
+            </div>
+          )}
+          {quizStep === 2 && (
+            <div className="m-auto text-center space-y-2">
+              <div className="text-2xl">💥</div>
+              <p className="font-bold text-amber-300">Frame 3 (Try Again!): shakeCamera() shakes the screen, not frames.</p>
+              <button
+                onClick={() => setQuizStep(0)}
+                className="px-3 py-1 bg-amber-600 hover:bg-amber-500 rounded-lg text-[10px] font-bold text-black"
+              >
+                gotoAndStop(1) Try Again
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <canvas
+          ref={canvasRef}
+          width={340}
+          height={176}
+          onClick={handleCanvasClick}
+          onMouseMove={handleCanvasMove}
+          className="w-full h-44 bg-gray-950 rounded-xl border border-gray-800 cursor-crosshair block"
+        />
+      )}
+
+      {/* On-Screen Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        {genre === 'clicker' ? (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                if (score >= 20) {
+                  setScore(prev => prev - 20);
+                  const next = autoRate + 5;
+                  setAutoRate(next);
+                  simRef.current.auto = next;
+                  setStatusMsg(`Upgraded! Auto-income now +${next} coins/sec`);
+                } else {
+                  setStatusMsg('Need 20 coins to buy +5/sec Auto-Miner!');
+                }
+              }}
+              className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 rounded-xl font-bold text-[11px]"
+            >
+              ⚡ Buy +5/s Auto-Miner (20 pts)
+            </button>
+          </div>
+        ) : genre === 'quiz' ? (
+          <span className="text-[10px] text-gray-400">Click an answer card above to trigger frame navigation.</span>
+        ) : (
+          <div className="flex items-center gap-1.5 select-none">
+            {(genre === 'platformer' || genre === 'topdown' || genre === 'shooter' || genre === 'pong') && (
+              <button
+                onMouseDown={() => setKey('left', true)}
+                onMouseUp={() => setKey('left', false)}
+                onMouseLeave={() => setKey('left', false)}
+                onTouchStart={() => setKey('left', true)}
+                onTouchEnd={() => setKey('left', false)}
+                className="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-white rounded-xl font-bold active:scale-95"
+              >
+                ◀
+              </button>
+            )}
+            {genre === 'topdown' && (
+              <>
+                <button
+                  onMouseDown={() => setKey('up', true)}
+                  onMouseUp={() => setKey('up', false)}
+                  onMouseLeave={() => setKey('up', false)}
+                  onTouchStart={() => setKey('up', true)}
+                  onTouchEnd={() => setKey('up', false)}
+                  className="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-white rounded-xl font-bold active:scale-95"
+                >
+                  ▲
+                </button>
+                <button
+                  onMouseDown={() => setKey('down', true)}
+                  onMouseUp={() => setKey('down', false)}
+                  onMouseLeave={() => setKey('down', false)}
+                  onTouchStart={() => setKey('down', true)}
+                  onTouchEnd={() => setKey('down', false)}
+                  className="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-white rounded-xl font-bold active:scale-95"
+                >
+                  ▼
+                </button>
+              </>
+            )}
+            {(genre === 'platformer' || genre === 'topdown' || genre === 'shooter' || genre === 'pong') && (
+              <button
+                onMouseDown={() => setKey('right', true)}
+                onMouseUp={() => setKey('right', false)}
+                onMouseLeave={() => setKey('right', false)}
+                onTouchStart={() => setKey('right', true)}
+                onTouchEnd={() => setKey('right', false)}
+                className="px-2.5 py-1.5 bg-gray-800 hover:bg-gray-700 text-white rounded-xl font-bold active:scale-95"
+              >
+                ▶
+              </button>
+            )}
+            {(genre === 'platformer' || genre === 'shooter' || genre === 'runner') && (
+              <button
+                onMouseDown={() => setKey('action', true)}
+                onMouseUp={() => setKey('action', false)}
+                onMouseLeave={() => setKey('action', false)}
+                onTouchStart={() => setKey('action', true)}
+                onTouchEnd={() => setKey('action', false)}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-[11px] active:scale-95"
+              >
+                {genre === 'platformer' ? 'Jump' : genre === 'shooter' ? 'FIRE' : 'Flap!'}
+              </button>
+            )}
+          </div>
+        )}
+
+        <button
+          onClick={() => initSimState(genre)}
+          className="text-[10px] text-gray-400 hover:text-white underline font-mono"
+        >
+          Reset Demo
+        </button>
+      </div>
+
+      {/* Live ClipAnim Code Strip */}
+      {showCode && (
+        <pre className="bg-black/95 border border-gray-800 rounded-xl p-2.5 text-[10px] font-mono text-emerald-300 overflow-x-auto leading-relaxed">
+          <code>{GENRE_META[genre].code}</code>
+        </pre>
+      )}
+    </div>
+  );
+};
+
+

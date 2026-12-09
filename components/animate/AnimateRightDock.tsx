@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ToolType, ShapeType, BrushType, SymmetryMode, Actor, SavedSymbol, Layer, LayerFolder, BackgroundSettings, BackpackItem, SelectionState } from '../../types';
+import { ToolType, ShapeType, BrushType, SymmetryMode, Actor, SavedSymbol, Layer, LayerBlendMode, LayerFolder, BackgroundSettings, BackpackItem, SelectionState } from '../../types';
 import { Icons } from '../../Icons';
+import { CSS_BLEND_MODES, toCssBlendMode } from '../../utils/drawingUtils';
 
 interface AnimateRightDockProps {
   currentTool: ToolType;
@@ -46,7 +47,7 @@ interface AnimateRightDockProps {
   layers: Layer[];
   layerFolders?: LayerFolder[];
   activeLayerId: string;
-  onUpdateLayerSettings: (id: string, opacity: number, blendMode: GlobalCompositeOperation) => void;
+  onUpdateLayerSettings: (id: string, opacity: number, blendMode: LayerBlendMode) => void;
   backpackItems: BackpackItem[];
   onStampBackpackItem: (item: BackpackItem) => void;
   onOpenBackpackModal: () => void;
@@ -179,18 +180,7 @@ export const AnimateRightDock: React.FC<AnimateRightDockProps> = ({
     { label: 'Impact Display', value: 'Impact, sans-serif' },
   ];
 
-  const blendModes: { id: GlobalCompositeOperation; label: string }[] = [
-    { id: 'source-over', label: 'Normal' },
-    { id: 'multiply', label: 'Multiply' },
-    { id: 'screen', label: 'Screen' },
-    { id: 'overlay', label: 'Overlay' },
-    { id: 'darken', label: 'Darken' },
-    { id: 'lighten', label: 'Lighten' },
-    { id: 'color-dodge', label: 'Color Dodge' },
-    { id: 'color-burn', label: 'Color Burn' },
-    { id: 'hard-light', label: 'Hard Light' },
-    { id: 'difference', label: 'Difference' },
-  ];
+  const blendCategories = ['Normal', 'Darken', 'Lighten', 'Contrast', 'Inversion', 'Component', 'Additive'] as const;
 
   return (
     <aside className="w-64 sm:w-72 bg-[#222222] border-l border-[#141414] select-none flex flex-col shrink-0 z-30 text-gray-200 text-xs shadow-xl">
@@ -765,14 +755,20 @@ export const AnimateRightDock: React.FC<AnimateRightDockProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-gray-400 mb-1">Blend Mode (Composite)</label>
+                  <label className="block text-[11px] text-gray-400 mb-1">Blend Mode (CSS Composite)</label>
                   <select
-                    value={activeLayer.blendMode || 'source-over'}
-                    onChange={(e) => onUpdateLayerSettings(activeLayer.id, activeLayer.opacity ?? 1, e.target.value as GlobalCompositeOperation)}
+                    value={toCssBlendMode(activeLayer.blendMode)}
+                    onChange={(e) => onUpdateLayerSettings(activeLayer.id, activeLayer.opacity ?? 1, e.target.value as LayerBlendMode)}
                     className="w-full bg-[#141414] border border-[#333] text-white rounded px-2 py-1 text-xs focus:outline-none"
                   >
-                    {blendModes.map(bm => (
-                      <option key={bm.id} value={bm.id}>{bm.label}</option>
+                    {blendCategories.map(category => (
+                      <optgroup key={category} label={category} className="bg-[#181818] text-gray-300">
+                        {CSS_BLEND_MODES.filter(m => m.category === category).map(bm => (
+                          <option key={bm.value} value={bm.value} className="bg-[#181818] text-white">
+                            {bm.label}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                 </div>

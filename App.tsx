@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Frame, ToolType, Layer, LayerFolder, SelectionState, AudioTrack, ShapeType, ProjectData, ProjectMeta, ProjectFolder, BrushType, OnionSkinSettings, Shortcuts, BackpackItem, BackgroundSettings, SymmetryMode, Point, Actor, SavedSymbol, TweenType, TweenOptions, WorkspaceMode, TouchButtonConfig, DEFAULT_TOUCH_BUTTONS } from './types';
+import { Frame, ToolType, Layer, LayerBlendMode, LayerFolder, SelectionState, AudioTrack, ShapeType, ProjectData, ProjectMeta, ProjectFolder, BrushType, OnionSkinSettings, Shortcuts, BackpackItem, BackgroundSettings, SymmetryMode, Point, Actor, SavedSymbol, TweenType, TweenOptions, WorkspaceMode, TouchButtonConfig, DEFAULT_TOUCH_BUTTONS } from './types';
 import { CanvasArea, CanvasAreaHandle } from './components/CanvasArea';
 import { AdobeAnimateWorkspace } from './components/animate/AdobeAnimateWorkspace';
 import { Timeline } from './components/Timeline';
@@ -33,7 +33,7 @@ import { TweenModal } from './components/TweenModal';
 import { FolderModal } from './components/FolderModal';
 import { MoveToFolderModal } from './components/MoveToFolderModal';
 import { BatchExportModal } from './components/BatchExportModal';
-import { compositeLayers, drawSelectionOntoCanvas, pasteImageIntoWandSelection } from './utils/drawingUtils';
+import { compositeLayers, drawSelectionOntoCanvas, pasteImageIntoWandSelection, toCanvasCompositeOperation } from './utils/drawingUtils';
 import { getLayerStats, renderTweenLayer, renderMotionPathStep } from './utils/motionBlurUtils';
 import { generateLiveHtmlGame } from './utils/htmlGameExporter';
 import { exportWindowsGameExe, exportDesktopGamePackageZip } from './utils/windowsExeExporter';
@@ -798,9 +798,27 @@ export default function App() {
     setHasUnsavedChanges(true);
   };
 
-  const updateLayerSettings = (id: string, opacity: number, blendMode: GlobalCompositeOperation) => {
-    setLayers(layers.map(l => l.id === id ? { ...l, opacity, blendMode } : l));
+  const updateLayerSettings = (id: string, opacity: number, blendMode: LayerBlendMode) => {
+    const nextLayers = layers.map(l => l.id === id ? { ...l, opacity, blendMode } : l);
+    setLayers(nextLayers);
     setHasUnsavedChanges(true);
+
+    const activeFrame = frames[currentFrameIndex];
+    if (activeFrame) {
+      const targetFrameId = activeFrame.id;
+      compositeLayers(
+        activeFrame,
+        nextLayers,
+        canvasSize.width,
+        canvasSize.height,
+        background,
+        backgroundImage,
+        false,
+        layerFolders
+      ).then((thumb) => {
+        setFrames(prev => prev.map(f => f.id === targetFrameId ? { ...f, thumbnailUrl: thumb } : f));
+      }).catch(() => {});
+    }
   };
 
   const reorderLayers = (newLayers: Layer[]) => {
@@ -1296,7 +1314,7 @@ export default function App() {
         if (res && res.img.src) {
           ctx.save();
           ctx.globalAlpha = res.layer.opacity ?? 1;
-          ctx.globalCompositeOperation = res.layer.blendMode || 'source-over';
+          ctx.globalCompositeOperation = toCanvasCompositeOperation(res.layer.blendMode);
           ctx.drawImage(res.img, 0, 0);
           ctx.restore();
         }

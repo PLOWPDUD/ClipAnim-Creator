@@ -42,13 +42,34 @@ export interface LayerFolder {
   color?: string; // Color badge
 }
 
+export type CssBlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'hard-light'
+  | 'soft-light'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
+  | 'plus-lighter';
+
+export type LayerBlendMode = GlobalCompositeOperation | CssBlendMode;
+
 export interface Layer {
   id: string;
   name: string;
   isVisible: boolean;
   isLocked: boolean;
   opacity: number; // 0 to 1
-  blendMode: GlobalCompositeOperation;
+  blendMode: LayerBlendMode;
   folderId?: string | null; // Id of parent LayerFolder
 }
 
